@@ -8,3 +8,7 @@ name = "Lasalle"
 [[lean_exe]]
 name = "lasalle"
 root = "Main"
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
