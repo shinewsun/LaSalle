@@ -16,10 +16,10 @@ set_option linter.unusedSectionVars false
 
 -- Theorems which might be useful to add to Mathlib
 
--- Extends result to compact sets regardless of convexity
+-- Result when f is continuous on an open set containing a compact set
 theorem ContDiffOn.exists_lipschitzOnWith' {E : Type u_4} {F : Type u_5}
     [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
-    {s : Set E} {f : E → F} {n : WithTop ℕ∞} (hf : ContDiffOn ℝ n f s) (hn : n ≠ 0) (hs : IsCompact s) :
+    {s k : Set E} {f : E → F} {n : WithTop ℕ∞} (hf : ContDiffOn ℝ n f s) (hn : 1 ≤ n) (hs : IsOpen s) (hk : IsCompact k) (hks : k ⊆ s) :
     ∃ (K : NNReal), LipschitzOnWith K f s := by sorry
 
 -- Extends local Picard-Lindelof to Set.Ici 0
@@ -115,40 +115,46 @@ theorem tendsto_atTop_unique_of_mapClusterPt {α : Type u_1} {β : Type u_2}
 -- Proof of the generalized LaSalle's invariance theorem
 variable {U : Type} [NormedAddCommGroup U] [NormedSpace ℝ U] [CompleteSpace U] --[TopologicalSpace U] [NonAssocSemiring U]
 
-variable {K : Set U} {K_compact : IsCompact K} {F : U → U} {F_C1: ContDiffOn ℝ 1 F K}
-
 def is_invariant (A : Set U) (y : ℝ → U) :=
     ∀ t : ℝ, 0 ≤ t → y t ∈ A
 
-variable {K_invariant : ∀ y : ℝ → U, y 0 ∈ K → IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) → is_invariant K y}
+variable {K : Set U} {O : Set U} {F : U → U}
 
-noncomputable def sol := Classical.choose (IsPicardLindelof.exists_hasDerivAt_lipschitzWith K_compact F_C1 K_invariant)
+structure IsLaSalle (F : U → U) (K : Set U) : Prop where
+  K_compact : IsCompact K
+  O_open : IsOpen O
+  K_subset_O : K ⊆ O
+  F_C1 : ContDiffOn ℝ 1 F O
+  K_invariant : ∀ y : ℝ → U, y 0 ∈ K → IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) → is_invariant K y
 
-def is_invariant_wrt_sols (A : Set U) :=
-    ∀ y0 ∈ A, is_invariant A (sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0)
+variable (isLaSalle : IsLaSalle F K (O := O))
+
+def sol_exists := IsPicardLindelof.exists_hasDerivAt_lipschitzWith isLaSalle.K_compact (isLaSalle.F_C1.mono isLaSalle.K_subset_O) isLaSalle.K_invariant
+noncomputable def sol := Classical.choose (sol_exists isLaSalle)
+noncomputable def sol_def := Classical.choose_spec (sol_exists isLaSalle)
+
+def is_invariant_wrt_sols (A : Set U) := ∀ y0 ∈ A, is_invariant A (sol isLaSalle y0)
 
 lemma K_invariant_wrt_sols :
-    is_invariant_wrt_sols (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) K := by
+    is_invariant_wrt_sols isLaSalle K := by
   intro y0 y0_def
-  let y := sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0
-  have sol_def := Classical.choose_spec (IsPicardLindelof.exists_hasDerivAt_lipschitzWith K_compact F_C1 K_invariant)
-  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def y0 y0_def
+  let y := sol isLaSalle y0
+  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def isLaSalle y0 y0_def
   have y_integral_curve_on_Ici : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) :=
     IsIntegralCurveOn.mono y_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nε_neg)
   have y_0_mem_K : y 0 ∈ K := by
     rewrite [←y_0_eq_y0] at y0_def
     exact y0_def
-  exact K_invariant y y_0_mem_K y_integral_curve_on_Ici
+  exact isLaSalle.K_invariant y y_0_mem_K y_integral_curve_on_Ici
 
 def Γpos (y : ℝ → U) :=
     ⋂ ε > 0, ⋂ T > 0, {p : U | Set.Ioi T ∩ y ⁻¹' (Metric.ball p ε) ≠ ∅}
 
 def cluster_at_infinity (y0 : U) : Set U :=
-  {p : U | MapClusterPt p atTop (sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0)}
+  {p : U | MapClusterPt p atTop (sol isLaSalle y0)}
 
 lemma plim_set_cluster {y0 : U} :
-    Γpos (sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0)
-      = cluster_at_infinity (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0 := by
+    Γpos (sol isLaSalle y0) = cluster_at_infinity isLaSalle y0 := by
   simp [Γpos, cluster_at_infinity]
   ext p
   simp [MapClusterPt, ClusterPt, inf_map_atTop_neBot_iff]
@@ -181,11 +187,11 @@ lemma plim_set_cluster {y0 : U} :
 def clusters_in (f : Filter U) (A : Set U) := ∃ p ∈ A, ClusterPt p f
 
 def limS (A : Set U) : Set U :=
-    ⋃ y0 ∈ A, cluster_at_infinity (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0
+    ⋃ y0 ∈ A, cluster_at_infinity isLaSalle y0
 
 lemma clusterpts_subset_of_compact_invariant (A : Set U) {y0 : U} (y0_def : y0 ∈ A) :
-    (A ⊆ K) → (IsCompact A) → (is_invariant_wrt_sols (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) A) →
-    cluster_at_infinity (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0 ⊆ A := by
+    (A ⊆ K) → (IsCompact A) → (is_invariant_wrt_sols isLaSalle A) →
+    cluster_at_infinity isLaSalle y0 ⊆ A := by
   intro A_subset_K A_compact A_invariant p p_def
   rewrite [cluster_at_infinity, Set.mem_setOf] at p_def
   apply IsClosed.mem_of_mapClusterPt (IsCompact.isClosed A_compact) p_def
@@ -193,33 +199,32 @@ lemma clusterpts_subset_of_compact_invariant (A : Set U) {y0 : U} (y0_def : y0 �
   use 0
   exact A_invariant y0 y0_def
 
-lemma limS_subset_K : limS (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) K ⊆ K := by
+lemma limS_subset_K : limS isLaSalle K ⊆ K := by
   intro p p_def
   rewrite [limS, Set.mem_iUnion₂] at p_def
   obtain ⟨y0, y0_def, y_def⟩ := p_def
-  let y := sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0
-  have sol_def := Classical.choose_spec (IsPicardLindelof.exists_hasDerivAt_lipschitzWith K_compact F_C1 K_invariant)
-  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def y0 y0_def
+  let y := sol isLaSalle y0
+  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def isLaSalle y0 y0_def
   have y_integral_curve_on_Ici : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) :=
     IsIntegralCurveOn.mono y_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nε_neg)
   rewrite [←y_0_eq_y0] at y0_def
   rewrite [cluster_at_infinity, Set.mem_setOf] at y_def
-  apply IsClosed.mem_of_mapClusterPt (IsCompact.isClosed K_compact) y_def
+  apply IsClosed.mem_of_mapClusterPt (IsCompact.isClosed isLaSalle.K_compact) y_def
   rewrite [Filter.eventually_atTop]
   use 0
-  exact K_invariant (sol y0) y0_def y_integral_curve_on_Ici
+  exact isLaSalle.K_invariant y y0_def y_integral_curve_on_Ici
 
 lemma clusters_in_limS :
-    ∀ y0 ∈ K, clusters_in (map (sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0) atTop) (limS (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) K) := by
+    ∀ y0 ∈ K, clusters_in (map (sol isLaSalle y0) atTop) (limS isLaSalle K) := by
   intro y0 y0_def
-  let y := sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0
+  let y := sol isLaSalle y0
   have clusters_in_K : clusters_in (map y atTop) K := by
-    apply IsCompact.exists_clusterPt K_compact
+    apply IsCompact.exists_clusterPt isLaSalle.K_compact
     intro S S_def
     simp
     use 0
     intro t t_def
-    have y_t_in_A : y t ∈ K := K_invariant_wrt_sols y0 y0_def t t_def
+    have y_t_in_A : y t ∈ K := K_invariant_wrt_sols isLaSalle y0 y0_def t t_def
     exact Set.mem_of_mem_of_subset y_t_in_A S_def
   obtain ⟨p, p_def, p_clusterpt⟩ := clusters_in_K
   use p
@@ -231,13 +236,13 @@ lemma clusters_in_limS :
   · exact p_clusterpt
 
 lemma clusters_to_limS : ∀ y0 ∈ K,
-    cluster_at_infinity (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0
-        ⊆ limS (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) K := by
+    cluster_at_infinity isLaSalle y0
+        ⊆ limS isLaSalle K := by
   intro y0 y0_def p p_def
   simp [limS]
   use y0
 
-include F F_C1 K K_compact K_invariant in
+include isLaSalle in
 lemma integral_curve_continues (y yt₀ : ℝ → U) {t₀ : ℝ}
     (y0_mem_K : y 0 ∈ K) (t₀_nonneg : 0 ≤ t₀)
     (yt₀_def : yt₀ 0 = y t₀)
@@ -274,8 +279,9 @@ lemma integral_curve_continues (y yt₀ : ℝ → U) {t₀ : ℝ}
       rewrite [Set.mem_Ioo]
       exact And.intro (by linarith) (by linarith)
   have yt₀_eq_yt₀'_on : Set.EqOn yt₀ yt₀' (Set.Icc 0 t) := by
-    obtain ⟨L', L'_def⟩ := ContDiffOn.exists_lipschitzOnWith' F_C1 (by trivial) K_compact
-    have hv : ∀ t' ∈ Set.Ico 0 t, LipschitzOnWith L' ((Function.const ℝ F) t') ((Function.const ℝ K) t') := by simp [L'_def]
+    obtain ⟨L', L'_def⟩ := ContDiffOn.exists_lipschitzOnWith' isLaSalle.F_C1 (by trivial) isLaSalle.O_open isLaSalle.K_compact isLaSalle.K_subset_O
+    have hv : ∀ t' ∈ Set.Ico 0 t, LipschitzOnWith L' ((Function.const ℝ F) t') ((Function.const ℝ K) t') := by
+      simp [L'_def.mono isLaSalle.K_subset_O]
     have hf : ContinuousOn yt₀ (Set.Icc 0 t) := by
       intro t' t'_def
       apply HasDerivWithinAt.continuousWithinAt
@@ -287,9 +293,9 @@ lemma integral_curve_continues (y yt₀ : ℝ → U) {t₀ : ℝ}
       exact hyt₀_on_ici t' (Set.mem_Ici.2 (by rfl))
     have hfs : ∀ t' ∈ Set.Ico 0 t, yt₀ t' ∈ (Function.const ℝ K) t' := by
       intro t' t'_def
-      refine K_invariant yt₀ ?_ hyt₀ t' (Set.mem_Ico.1 t'_def).left
+      refine isLaSalle.K_invariant yt₀ ?_ hyt₀ t' (Set.mem_Ico.1 t'_def).left
       rewrite [yt₀_def]
-      exact K_invariant y y0_mem_K hy t₀ t₀_nonneg
+      exact isLaSalle.K_invariant y y0_mem_K hy t₀ t₀_nonneg
     have hg : ContinuousOn yt₀' (Set.Icc 0 t) := by
       intro t' t'_def
       apply HasDerivWithinAt.continuousWithinAt
@@ -301,18 +307,18 @@ lemma integral_curve_continues (y yt₀ : ℝ → U) {t₀ : ℝ}
       exact hyt₀'_on_ici t' (Set.mem_Ici.2 (by rfl))
     have hgs : ∀ t' ∈ Set.Ico 0 t, yt₀' t' ∈ (Function.const ℝ K) t' := by
       intro t' t'_def
-      refine K_invariant yt₀' ?_ hyt₀' t' (Set.mem_Ico.1 t'_def).left
+      refine isLaSalle.K_invariant yt₀' ?_ hyt₀' t' (Set.mem_Ico.1 t'_def).left
       simp [yt₀']
-      exact K_invariant y y0_mem_K hy t₀ t₀_nonneg
+      exact isLaSalle.K_invariant y y0_mem_K hy t₀ t₀_nonneg
     have ha : yt₀ 0 = yt₀' 0 := by simp [yt₀', yt₀_def]
     exact ODE_solution_unique_of_mem_Icc_right hv hf hf' hfs hg hg' hgs ha
   have t_mem_icc : t ∈ Set.Icc 0 t := by trivial
   exact yt₀_eq_yt₀'_on t_mem_icc
 
-include K_compact K_invariant in
+include isLaSalle in
 lemma invariant_pos_limit_set {y0 : U} (y0_def : y0 ∈ K) :
-    is_invariant_wrt_sols (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant)
-      (cluster_at_infinity (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0) := by
+    is_invariant_wrt_sols isLaSalle
+      (cluster_at_infinity isLaSalle y0) := by
   /-
     We need to show that for each point zt on z, y is frequently close to zt.
 
@@ -325,20 +331,19 @@ lemma invariant_pos_limit_set {y0 : U} (y0_def : y0 ∈ K) :
   -/
 
   intro z0 z0_def t t_nonneg
-  let y := sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0
-  let z := sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) z0
+  let y := sol isLaSalle y0
+  let z := sol isLaSalle z0
 
   -- Obtain a couple properties of sol
-  have sol_def := Classical.choose_spec (IsPicardLindelof.exists_hasDerivAt_lipschitzWith K_compact F_C1 K_invariant)
-  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def y0 y0_def
+  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def isLaSalle y0 y0_def
   have y_integral_curve_on_Ici : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) :=
     IsIntegralCurveOn.mono y_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nε_neg)
   have y_0_mem_K : y 0 ∈ K := by
     rewrite [←y_0_eq_y0] at y0_def
     exact y0_def
   have z0_mem_K := Set.mem_of_mem_of_subset z0_def
-      (clusterpts_subset_of_compact_invariant K y0_def (by rfl) K_compact K_invariant_wrt_sols)
-  obtain ⟨_, _, _, _, L', L'_def⟩ := sol_def z0 z0_mem_K
+      (clusterpts_subset_of_compact_invariant isLaSalle K y0_def (by rfl) isLaSalle.K_compact (K_invariant_wrt_sols isLaSalle))
+  obtain ⟨_, _, _, _, L', L'_def⟩ := sol_def isLaSalle z0 z0_mem_K
 
   -- Get a ball about zt. We will need to show that y is frequently in this ball.
   rewrite [cluster_at_infinity, Set.mem_setOf, mapClusterPt_iff_frequently]
@@ -381,13 +386,13 @@ lemma invariant_pos_limit_set {y0 : U} (y0_def : y0 ∈ K) :
   apply And.intro τt_large
   refine Set.mem_of_mem_of_subset ?_ Nhd'_def
   refine Set.mem_of_mem_of_subset ?_ ε_ball_subset
-  let yτ := sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) (y τ)
+  let yτ := sol isLaSalle (y τ)
   have y_continues : y (τ + t) = yτ t := by
-    obtain ⟨yτ_0_eq_y_τ, nετ, nετ_neg, yτ_integral_curve_on_Ioi, _⟩ := sol_def (y τ) (K_invariant y y_0_mem_K y_integral_curve_on_Ici τ τ_nonneg)
+    obtain ⟨yτ_0_eq_y_τ, nετ, nετ_neg, yτ_integral_curve_on_Ioi, _⟩ := sol_def isLaSalle (y τ) (isLaSalle.K_invariant y y_0_mem_K y_integral_curve_on_Ici τ τ_nonneg)
     have yτ_integral_curve_on_Ici : IsIntegralCurveOn yτ (Function.const ℝ F) (Set.Ici 0) :=
       IsIntegralCurveOn.mono yτ_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nετ_neg)
     symm
-    exact integral_curve_continues (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant)
+    exact integral_curve_continues isLaSalle
       y yτ y_0_mem_K τ_nonneg yτ_0_eq_y_τ y_integral_curve_on_Ici yτ_integral_curve_on_Ici
       t t_nonneg
   simp [y, yτ] at y_continues
@@ -397,7 +402,7 @@ lemma invariant_pos_limit_set {y0 : U} (y0_def : y0 ∈ K) :
   specialize L'_def t t_nonneg
   rewrite [lipschitzOnWith_iff_dist_le_mul] at L'_def
   have y_τ_mem_K : y τ ∈ K := by
-    exact K_invariant y y_0_mem_K y_integral_curve_on_Ici τ τ_nonneg
+    exact isLaSalle.K_invariant y y_0_mem_K y_integral_curve_on_Ici τ τ_nonneg
   have y_τ_close := L'_def (y τ) y_τ_mem_K z0 z0_mem_K
   have L'_lt_add_one : 0 < L' + (1 : ℝ) := by
     calc (0 : ℝ)
@@ -411,15 +416,14 @@ lemma invariant_pos_limit_set {y0 : U} (y0_def : y0 ∈ K) :
     _ < ε * 1 := mul_lt_mul_of_pos_left L'_ratio_lt_one ε_pos
     _ = ε := by ring
 
-include K_compact K_invariant in
 lemma invariant_limS :
-    is_invariant_wrt_sols (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) (limS (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) K) := by
+    is_invariant_wrt_sols isLaSalle (limS isLaSalle K) := by
   intro y0 y0_def t t_nonneg
   rewrite [limS, Set.mem_iUnion₂] at y0_def
   obtain ⟨y0', y0'_def, y0_clusterpt⟩ := y0_def
-  have y_t_clusterpt : sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0 t ∈ cluster_at_infinity (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0' :=
-    invariant_pos_limit_set y0'_def y0 y0_clusterpt t t_nonneg
-  have clusterpts_subset_limS : cluster_at_infinity (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0' ⊆ limS (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) K := by
+  have y_t_clusterpt : sol isLaSalle y0 t ∈ cluster_at_infinity isLaSalle y0' :=
+    invariant_pos_limit_set isLaSalle y0'_def y0 y0_clusterpt t t_nonneg
+  have clusterpts_subset_limS : cluster_at_infinity isLaSalle y0' ⊆ limS isLaSalle K := by
     intro p p_def
     rewrite [cluster_at_infinity, Set.mem_setOf] at p_def
     rewrite [limS, Set.mem_iUnion₂]
@@ -430,22 +434,21 @@ lemma invariant_limS :
 lemma stable_limS (V : U → ℝ) :
     (∀ p : U, p ∈ K → DifferentiableAt ℝ V p) →
     (∀ p : U, p ∈ K → ((fderiv ℝ V p) ∘ F) p ≤ 0) →
-    limS (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) K ⊆ {p ∈ K | ((fderiv ℝ V p) ∘ F) p = 0} := by
+    limS isLaSalle K ⊆ {p ∈ K | ((fderiv ℝ V p) ∘ F) p = 0} := by
   let V' := fderiv ℝ V
   intro V_differentiable tildeV_nonpos p p_def
   simp
-  apply And.intro (Set.mem_of_mem_of_subset p_def limS_subset_K)
+  apply And.intro (Set.mem_of_mem_of_subset p_def (limS_subset_K isLaSalle))
 
   simp [limS] at p_def
   obtain ⟨y0, y0_mem_K, p_mem_cluster_y0⟩ := p_def
   have p_mem_K : p ∈ K := by
     apply Set.mem_of_mem_of_subset p_mem_cluster_y0
-    exact subset_trans (clusters_to_limS y0 y0_mem_K) limS_subset_K
+    exact subset_trans (clusters_to_limS isLaSalle y0 y0_mem_K) (limS_subset_K isLaSalle)
 
   -- Some properties of z will come from the fact that p is a cluster point of some solution y
-  let y := sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0
-  have sol_def := Classical.choose_spec (IsPicardLindelof.exists_hasDerivAt_lipschitzWith K_compact F_C1 K_invariant)
-  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi_choose, _⟩ := sol_def y0 y0_mem_K
+  let y := sol isLaSalle y0
+  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi_choose, _⟩ := sol_def isLaSalle y0 y0_mem_K
   have y_integral_curve_on_Ioi : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ioi nε) := y_integral_curve_on_Ioi_choose
   have y_integral_curve_on_Ici : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) :=
     IsIntegralCurveOn.mono y_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nε_neg)
@@ -476,7 +479,7 @@ lemma stable_limS (V : U → ℝ) :
   -- Vy is differentiable on its tail
   have V_differentiable_at_y : ∀ t ≥ 0, DifferentiableAt ℝ V (y t) := by
     intro t t_nonneg
-    exact V_differentiable (y t) (K_invariant y y_0_mem_K y_integral_curve_on_Ici t t_nonneg)
+    exact V_differentiable (y t) (isLaSalle.K_invariant y y_0_mem_K y_integral_curve_on_Ici t t_nonneg)
   have Vy_differentiable : ∀ t > 0, DifferentiableAt ℝ Vy t := by
     intro t t_pos
     have t_nonneg : 0 ≤ t := by linarith
@@ -503,7 +506,7 @@ lemma stable_limS (V : U → ℝ) :
       simp at t_gt_1
       have t_pos : 0 < t := by linarith
       simp [Vy_deriv t t_pos]
-      exact tildeV_nonpos (y t) (K_invariant y y_0_mem_K y_integral_curve_on_Ici t (by linarith))
+      exact tildeV_nonpos (y t) (isLaSalle.K_invariant y y_0_mem_K y_integral_curve_on_Ici t (by linarith))
   have V_p_clusterpt_Vy : MapClusterPt (V p) atTop Vy :=
     MapClusterPt.continuousAt_comp (V_differentiable p p_mem_K).continuousAt p_mem_cluster_y0
 
@@ -537,20 +540,20 @@ lemma stable_limS (V : U → ℝ) :
 
   -- V is constantly V p on the set of cluster points of p
   let preim := V ⁻¹' {V p}
-  have V_cluster_eq_V_p : cluster_at_infinity (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0 ⊆ preim := by
+  have V_cluster_eq_V_p : cluster_at_infinity isLaSalle y0 ⊆ preim := by
     intro p' p'_def
     simp [preim]
     have V_p'_mapClusterPt : MapClusterPt (V p') atTop Vy := by
       apply MapClusterPt.continuousAt_comp
       have p'_mem_K : p' ∈ K := Set.mem_of_mem_of_subset p'_def
-          (clusterpts_subset_of_compact_invariant K y0_mem_K (by rfl) K_compact K_invariant_wrt_sols)
+          (clusterpts_subset_of_compact_invariant isLaSalle K y0_mem_K (by rfl) isLaSalle.K_compact (K_invariant_wrt_sols isLaSalle))
       apply (V_differentiable p' p'_mem_K).continuousAt
       exact p'_def
     symm
     exact tendsto_atTop_unique_of_mapClusterPt Vy_converges_to_V_p V_p'_mapClusterPt
 
-  let z := sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) p
-  obtain ⟨z_0_eq_p_choose, nε, nε_neg, z_integral_curve_on_Ioi_choose, _⟩ := sol_def p p_mem_K
+  let z := sol isLaSalle p
+  obtain ⟨z_0_eq_p_choose, nε, nε_neg, z_integral_curve_on_Ioi_choose, _⟩ := sol_def isLaSalle p p_mem_K
   have z_integral_curve_on_Ioi : IsIntegralCurveOn z (Function.const ℝ F) (Set.Ioi nε) := z_integral_curve_on_Ioi_choose
   have z_0_eq_p : z 0 = p := z_0_eq_p_choose
   have z_0_mem_K : z 0 ∈ K := by
@@ -585,7 +588,7 @@ lemma stable_limS (V : U → ℝ) :
   -- Vz is constant, therefore the derivative of Vz (at 0) is 0
   have Vz_const : ∀ t ∈ Set.Ici (0 : ℝ), Vz t = V p := by
     intro t t_nonneg
-    have z_t_mem_cluster := invariant_pos_limit_set (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0_mem_K p p_mem_cluster_y0 t t_nonneg
+    have z_t_mem_cluster := invariant_pos_limit_set isLaSalle y0_mem_K p p_mem_cluster_y0 t t_nonneg
     have z_t_mem_preim : z t ∈ preim := by
       simp [z]
       exact Set.mem_of_mem_of_subset z_t_mem_cluster V_cluster_eq_V_p
@@ -616,25 +619,23 @@ lemma stable_limS (V : U → ℝ) :
   rewrite [←Vz_deriv_eq_0, Vz_deriv]
   simp [V']
 
-theorem generalized_lasalle_invariance {F : U → U} {K : Set U}
-    (K_compact : IsCompact K) (F_C1: ContDiffOn ℝ 1 F K)
-    (K_invariant : ∀ y : ℝ → U, y 0 ∈ K → IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) → is_invariant K y)
-    (V : U → ℝ)
-    (V_diff : ∀ p : U, p ∈ K → DifferentiableAt ℝ V p)
+theorem generalized_lasalle_invariance
+    (V : U → ℝ) (V_diff : ∀ p : U, p ∈ K → DifferentiableAt ℝ V p)
     -- tildeV p = ((V' p) ∘ F) p
     (tildeV_leq_0 : ∀ p ∈ K, ((fderiv ℝ V p) ∘ F) p ≤ 0) :
     -- L ⊆ E
-    (limS (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) K ⊆ {p ∈ K | ((fderiv ℝ V p) ∘ F) p = 0})
+    (limS isLaSalle K ⊆ {p ∈ K | ((fderiv ℝ V p) ∘ F) p = 0})
     -- L is invariant
-    ∧ (is_invariant_wrt_sols (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) (limS (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) K))
+    ∧ (is_invariant_wrt_sols isLaSalle (limS isLaSalle K))
     -- y has cluster points in L
-    ∧ (∀ y0 ∈ K, clusters_in (map (sol (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0) atTop) (limS (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) K))
+    ∧ (∀ y0 ∈ K, clusters_in (map (sol isLaSalle y0) atTop) (limS isLaSalle K))
     -- all cluster points of y are in L
-    ∧ (∀ y0 ∈ K, cluster_at_infinity (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) y0 ⊆ limS (K_compact := K_compact) (F_C1 := F_C1) (K_invariant := K_invariant) K) := by
+    ∧ (∀ y0 ∈ K, cluster_at_infinity isLaSalle y0 ⊆ limS isLaSalle K) := by
+
   apply And.intro
-  · exact stable_limS V V_diff tildeV_leq_0
+  · exact stable_limS isLaSalle V V_diff tildeV_leq_0
   apply And.intro
-  · exact invariant_limS
+  · exact invariant_limS isLaSalle
   apply And.intro
-  · exact clusters_in_limS
-  · exact clusters_to_limS
+  · exact clusters_in_limS isLaSalle
+  · exact clusters_to_limS isLaSalle
