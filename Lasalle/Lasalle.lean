@@ -118,28 +118,44 @@ variable {U : Type} [NormedAddCommGroup U] [NormedSpace ℝ U] [CompleteSpace U]
 def is_invariant (A : Set U) (y : ℝ → U) :=
     ∀ t : ℝ, 0 ≤ t → y t ∈ A
 
-variable {K : Set U} {O : Set U} {F : U → U}
+variable {K : Set U} {F : U → U}
 
-structure IsLaSalle (F : U → U) (K : Set U) : Prop where
+def is_sol (F : U → U) (K : Set U) (sol : U → ℝ → U) :=
+    ∀ x ∈ K,
+      sol x 0 = x
+        ∧ ∃ nε < (0 : ℝ), IsIntegralCurveOn (sol x) (Function.const ℝ F) (Set.Ioi nε)
+        ∧ ∃ L' : NNReal, ∀ t : ℝ, 0 ≤ t → LipschitzOnWith L' (fun (x : U) => sol x t) K
+
+structure IsLaSalle (F : U → U) (K : Set U) where
   K_compact : IsCompact K
-  O_open : IsOpen O
-  K_subset_O : K ⊆ O
-  F_C1 : ContDiffOn ℝ 1 F O
   K_invariant : ∀ y : ℝ → U, y 0 ∈ K → IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) → is_invariant K y
+  F_lipschitz : ∃ L, LipschitzOnWith L F K
+  sol_exists : ∃ sol : U → ℝ → U, is_sol F K sol
 
-variable (isLaSalle : IsLaSalle F K (O := O))
+variable (isLaSalle : IsLaSalle F K)
 
-def sol_exists := IsPicardLindelof.exists_hasDerivAt_lipschitzWith isLaSalle.K_compact (isLaSalle.F_C1.mono isLaSalle.K_subset_O) isLaSalle.K_invariant
-noncomputable def sol := Classical.choose (sol_exists isLaSalle)
-noncomputable def sol_def := Classical.choose_spec (sol_exists isLaSalle)
+theorem IsLaSalle.of_contDiffOn_open_superset {F : U → U} {K : Set U} {O : Set U}
+    (K_compact : IsCompact K) (K_invariant : ∀ y : ℝ → U, y 0 ∈ K → IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) → is_invariant K y)
+    (ho : IsOpen O) (hf : ContDiffOn ℝ 1 F O) (hk : K ⊆ O) :
+    IsLaSalle F K := by
+  obtain ⟨L, L_def⟩ := ContDiffOn.exists_lipschitzOnWith' hf (by trivial) ho K_compact hk
+  have F_lipschitz : ∃ L, LipschitzOnWith L F K := by
+    use L
+    simp [L_def.mono hk]
+  have sol_exists : ∃ sol : U → ℝ → U, is_sol F K sol :=
+    IsPicardLindelof.exists_hasDerivAt_lipschitzWith K_compact (hf.mono hk) K_invariant
+  exact ⟨K_compact, K_invariant, F_lipschitz, sol_exists⟩
 
-def is_invariant_wrt_sols (A : Set U) := ∀ y0 ∈ A, is_invariant A (sol isLaSalle y0)
+noncomputable def is_invariant_wrt_sols (A : Set U) :=
+    ∀ y0 ∈ A, is_invariant A (Classical.choose isLaSalle.sol_exists y0)
 
 lemma K_invariant_wrt_sols :
     is_invariant_wrt_sols isLaSalle K := by
+  let sol := Classical.choose isLaSalle.sol_exists
+  let sol_def := Classical.choose_spec isLaSalle.sol_exists
   intro y0 y0_def
-  let y := sol isLaSalle y0
-  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def isLaSalle y0 y0_def
+  let y := sol y0
+  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def y0 y0_def
   have y_integral_curve_on_Ici : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) :=
     IsIntegralCurveOn.mono y_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nε_neg)
   have y_0_mem_K : y 0 ∈ K := by
@@ -151,10 +167,11 @@ def Γpos (y : ℝ → U) :=
     ⋂ ε > 0, ⋂ T > 0, {p : U | Set.Ioi T ∩ y ⁻¹' (Metric.ball p ε) ≠ ∅}
 
 def cluster_at_infinity (y0 : U) : Set U :=
-  {p : U | MapClusterPt p atTop (sol isLaSalle y0)}
+  {p : U | MapClusterPt p atTop (Classical.choose isLaSalle.sol_exists y0)}
 
 lemma plim_set_cluster {y0 : U} :
-    Γpos (sol isLaSalle y0) = cluster_at_infinity isLaSalle y0 := by
+    Γpos (Classical.choose isLaSalle.sol_exists y0) = cluster_at_infinity isLaSalle y0 := by
+  obtain ⟨sol, sol_def⟩ := isLaSalle.sol_exists
   simp [Γpos, cluster_at_infinity]
   ext p
   simp [MapClusterPt, ClusterPt, inf_map_atTop_neBot_iff]
@@ -200,11 +217,13 @@ lemma clusterpts_subset_of_compact_invariant (A : Set U) {y0 : U} (y0_def : y0 �
   exact A_invariant y0 y0_def
 
 lemma limS_subset_K : limS isLaSalle K ⊆ K := by
+  let sol := Classical.choose isLaSalle.sol_exists
+  let sol_def := Classical.choose_spec isLaSalle.sol_exists
   intro p p_def
   rewrite [limS, Set.mem_iUnion₂] at p_def
   obtain ⟨y0, y0_def, y_def⟩ := p_def
-  let y := sol isLaSalle y0
-  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def isLaSalle y0 y0_def
+  let y := sol y0
+  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def y0 y0_def
   have y_integral_curve_on_Ici : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) :=
     IsIntegralCurveOn.mono y_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nε_neg)
   rewrite [←y_0_eq_y0] at y0_def
@@ -215,9 +234,11 @@ lemma limS_subset_K : limS isLaSalle K ⊆ K := by
   exact isLaSalle.K_invariant y y0_def y_integral_curve_on_Ici
 
 lemma clusters_in_limS :
-    ∀ y0 ∈ K, clusters_in (map (sol isLaSalle y0) atTop) (limS isLaSalle K) := by
+    ∀ y0 ∈ K, clusters_in (map (Classical.choose isLaSalle.sol_exists y0) atTop) (limS isLaSalle K) := by
+  let sol := Classical.choose isLaSalle.sol_exists
+  let sol_def := Classical.choose_spec isLaSalle.sol_exists
   intro y0 y0_def
-  let y := sol isLaSalle y0
+  let y := sol y0
   have clusters_in_K : clusters_in (map y atTop) K := by
     apply IsCompact.exists_clusterPt isLaSalle.K_compact
     intro S S_def
@@ -279,9 +300,10 @@ lemma integral_curve_continues (y yt₀ : ℝ → U) {t₀ : ℝ}
       rewrite [Set.mem_Ioo]
       exact And.intro (by linarith) (by linarith)
   have yt₀_eq_yt₀'_on : Set.EqOn yt₀ yt₀' (Set.Icc 0 t) := by
-    obtain ⟨L', L'_def⟩ := ContDiffOn.exists_lipschitzOnWith' isLaSalle.F_C1 (by trivial) isLaSalle.O_open isLaSalle.K_compact isLaSalle.K_subset_O
+    obtain ⟨L', L'_def⟩ := isLaSalle.F_lipschitz
     have hv : ∀ t' ∈ Set.Ico 0 t, LipschitzOnWith L' ((Function.const ℝ F) t') ((Function.const ℝ K) t') := by
-      simp [L'_def.mono isLaSalle.K_subset_O]
+      intro t' t'_def
+      simp [L'_def]
     have hf : ContinuousOn yt₀ (Set.Icc 0 t) := by
       intro t' t'_def
       apply HasDerivWithinAt.continuousWithinAt
@@ -330,12 +352,14 @@ lemma invariant_pos_limit_set {y0 : U} (y0_def : y0 ∈ K) :
     yτt is in the ball about zt.
   -/
 
+  let sol := Classical.choose isLaSalle.sol_exists
+  let sol_def := Classical.choose_spec isLaSalle.sol_exists
   intro z0 z0_def t t_nonneg
-  let y := sol isLaSalle y0
-  let z := sol isLaSalle z0
+  let y := sol y0
+  let z := sol z0
 
   -- Obtain a couple properties of sol
-  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def isLaSalle y0 y0_def
+  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def y0 y0_def
   have y_integral_curve_on_Ici : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) :=
     IsIntegralCurveOn.mono y_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nε_neg)
   have y_0_mem_K : y 0 ∈ K := by
@@ -343,7 +367,7 @@ lemma invariant_pos_limit_set {y0 : U} (y0_def : y0 ∈ K) :
     exact y0_def
   have z0_mem_K := Set.mem_of_mem_of_subset z0_def
       (clusterpts_subset_of_compact_invariant isLaSalle K y0_def (by rfl) isLaSalle.K_compact (K_invariant_wrt_sols isLaSalle))
-  obtain ⟨_, _, _, _, L', L'_def⟩ := sol_def isLaSalle z0 z0_mem_K
+  obtain ⟨_, _, _, _, L', L'_def⟩ := sol_def z0 z0_mem_K
 
   -- Get a ball about zt. We will need to show that y is frequently in this ball.
   rewrite [cluster_at_infinity, Set.mem_setOf, mapClusterPt_iff_frequently]
@@ -386,16 +410,17 @@ lemma invariant_pos_limit_set {y0 : U} (y0_def : y0 ∈ K) :
   apply And.intro τt_large
   refine Set.mem_of_mem_of_subset ?_ Nhd'_def
   refine Set.mem_of_mem_of_subset ?_ ε_ball_subset
-  let yτ := sol isLaSalle (y τ)
+  let yτ := sol (y τ)
   have y_continues : y (τ + t) = yτ t := by
-    obtain ⟨yτ_0_eq_y_τ, nετ, nετ_neg, yτ_integral_curve_on_Ioi, _⟩ := sol_def isLaSalle (y τ) (isLaSalle.K_invariant y y_0_mem_K y_integral_curve_on_Ici τ τ_nonneg)
+    obtain ⟨yτ_0_eq_y_τ, nετ, nετ_neg, yτ_integral_curve_on_Ioi, _⟩ :=
+      sol_def (y τ) (isLaSalle.K_invariant y y_0_mem_K y_integral_curve_on_Ici τ τ_nonneg)
     have yτ_integral_curve_on_Ici : IsIntegralCurveOn yτ (Function.const ℝ F) (Set.Ici 0) :=
       IsIntegralCurveOn.mono yτ_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nετ_neg)
     symm
     exact integral_curve_continues isLaSalle
       y yτ y_0_mem_K τ_nonneg yτ_0_eq_y_τ y_integral_curve_on_Ici yτ_integral_curve_on_Ici
       t t_nonneg
-  simp [y, yτ] at y_continues
+  simp [y, yτ, sol] at y_continues
   rewrite [Metric.mem_ball, y_continues]
 
   -- Bound the distance between yτt and zt
@@ -418,10 +443,12 @@ lemma invariant_pos_limit_set {y0 : U} (y0_def : y0 ∈ K) :
 
 lemma invariant_limS :
     is_invariant_wrt_sols isLaSalle (limS isLaSalle K) := by
+  let sol := Classical.choose isLaSalle.sol_exists
+  let sol_def := Classical.choose_spec isLaSalle.sol_exists
   intro y0 y0_def t t_nonneg
   rewrite [limS, Set.mem_iUnion₂] at y0_def
   obtain ⟨y0', y0'_def, y0_clusterpt⟩ := y0_def
-  have y_t_clusterpt : sol isLaSalle y0 t ∈ cluster_at_infinity isLaSalle y0' :=
+  have y_t_clusterpt : sol y0 t ∈ cluster_at_infinity isLaSalle y0' :=
     invariant_pos_limit_set isLaSalle y0'_def y0 y0_clusterpt t t_nonneg
   have clusterpts_subset_limS : cluster_at_infinity isLaSalle y0' ⊆ limS isLaSalle K := by
     intro p p_def
@@ -435,6 +462,8 @@ lemma stable_limS (V : U → ℝ) :
     (∀ p : U, p ∈ K → DifferentiableAt ℝ V p) →
     (∀ p : U, p ∈ K → ((fderiv ℝ V p) ∘ F) p ≤ 0) →
     limS isLaSalle K ⊆ {p ∈ K | ((fderiv ℝ V p) ∘ F) p = 0} := by
+  let sol := Classical.choose isLaSalle.sol_exists
+  let sol_def := Classical.choose_spec isLaSalle.sol_exists
   let V' := fderiv ℝ V
   intro V_differentiable tildeV_nonpos p p_def
   simp
@@ -447,8 +476,8 @@ lemma stable_limS (V : U → ℝ) :
     exact subset_trans (clusters_to_limS isLaSalle y0 y0_mem_K) (limS_subset_K isLaSalle)
 
   -- Some properties of z will come from the fact that p is a cluster point of some solution y
-  let y := sol isLaSalle y0
-  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi_choose, _⟩ := sol_def isLaSalle y0 y0_mem_K
+  let y := sol y0
+  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi_choose, _⟩ := sol_def y0 y0_mem_K
   have y_integral_curve_on_Ioi : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ioi nε) := y_integral_curve_on_Ioi_choose
   have y_integral_curve_on_Ici : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) :=
     IsIntegralCurveOn.mono y_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nε_neg)
@@ -552,8 +581,8 @@ lemma stable_limS (V : U → ℝ) :
     symm
     exact tendsto_atTop_unique_of_mapClusterPt Vy_converges_to_V_p V_p'_mapClusterPt
 
-  let z := sol isLaSalle p
-  obtain ⟨z_0_eq_p_choose, nε, nε_neg, z_integral_curve_on_Ioi_choose, _⟩ := sol_def isLaSalle p p_mem_K
+  let z := sol p
+  obtain ⟨z_0_eq_p_choose, nε, nε_neg, z_integral_curve_on_Ioi_choose, _⟩ := sol_def p p_mem_K
   have z_integral_curve_on_Ioi : IsIntegralCurveOn z (Function.const ℝ F) (Set.Ioi nε) := z_integral_curve_on_Ioi_choose
   have z_0_eq_p : z 0 = p := z_0_eq_p_choose
   have z_0_mem_K : z 0 ∈ K := by
@@ -628,10 +657,9 @@ theorem generalized_lasalle_invariance
     -- L is invariant
     ∧ (is_invariant_wrt_sols isLaSalle (limS isLaSalle K))
     -- y has cluster points in L
-    ∧ (∀ y0 ∈ K, clusters_in (map (sol isLaSalle y0) atTop) (limS isLaSalle K))
+    ∧ (∀ y0 ∈ K, clusters_in (map (Classical.choose isLaSalle.sol_exists y0) atTop) (limS isLaSalle K))
     -- all cluster points of y are in L
     ∧ (∀ y0 ∈ K, cluster_at_infinity isLaSalle y0 ⊆ limS isLaSalle K) := by
-
   apply And.intro
   · exact stable_limS isLaSalle V V_diff tildeV_leq_0
   apply And.intro
