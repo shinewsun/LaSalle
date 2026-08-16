@@ -18,20 +18,446 @@ set_option linter.unusedSectionVars false
 
 -- Result when f is continuous on an open set containing a compact set
 theorem ContDiffOn.exists_lipschitzOnWith' {E : Type u_4} {F : Type u_5}
-    [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
-    {s k : Set E} {f : E → F} {n : WithTop ℕ∞} (hf : ContDiffOn ℝ n f s) (hn : 1 ≤ n) (hs : IsOpen s) (hk : IsCompact k) (hks : k ⊆ s) :
-    ∃ (K : NNReal), LipschitzOnWith K f s := by sorry
+    [E_nacg : NormedAddCommGroup E] [NormedSpace ℝ E]
+    [F_nacg : NormedAddCommGroup F] [NormedSpace ℝ F]
+    {s k : Set E} {f : E → F} {n : WithTop ℕ∞} (hf : ContDiffOn ℝ n f s) (hn : 1 ≤ n)
+    (hs : IsOpen s) (hk : IsCompact k) (hks : k ⊆ s) :
+    ∃ (K : NNReal), LipschitzOnWith K f k := by
+      -- https://math.stackexchange.com/a/2338876
+  by_contra h
+  push Not at h
 
--- Extends local Picard-Lindelof to Set.Ici 0
+  -- Show f is bounded
+  have hf' : ∀ x ∈ k, ContinuousAt f x := by
+    intro x hx
+    apply hf.continuousOn.continuousAt
+    apply mem_nhds_iff.2
+    use s
+    simp [hs, Set.mem_of_mem_of_subset hx hks]
+  obtain ⟨s', k_subset_s', s'_open, f_s'_bounded⟩ := Metric.exists_isOpen_isBounded_image_of_isCompact_of_forall_continuousAt hk hf'
+  obtain ⟨M', hM'⟩ := Bornology.IsBounded.subset_closedBall f_s'_bounded 0
+  let M := max M' 1
+  have hM : f '' s' ⊆ Metric.closedBall 0 M := by
+    apply subset_trans hM'
+    apply Metric.closedBall_subset_closedBall
+    simp [M]
+  have M_pos : 0 < M := by simp [M]
+  have f_bounded_by_M : ∀ x ∈ s', dist (f x) 0 ≤ M := by
+    intro x hx
+    apply Metric.mem_closedBall.1
+    have f_x_mem_f_s' : f x ∈ f '' s' := by
+      use x
+    apply Set.mem_of_mem_of_subset f_x_mem_f_s' hM
+
+  -- Show f is unbounded
+  -- Nat has better coercions than Real, so we use n : Nat instead of n : Real
+  let toSteepPairs := fun (n : ℕ) => {xy ∈ (Set.prod k k) | n * edist xy.1 xy.2 < edist (f xy.1) (f xy.2)}
+  let Fs := Filter.generate {toSteepPairs n | n : ℕ}
+  have kxk_isCompact := IsCompact.prod hk hk
+  have Fs_le_P_kxk : Fs ≤ 𝓟 (Set.prod k k) := by
+    intro t t_def
+    simp [mem_principal] at t_def
+    rewrite [mem_generate_iff]
+    use {{xy ∈ (Set.prod k k) | f xy.1 ≠ f xy.2}}
+    simp
+    apply And.intro
+    · use 0
+      simp [toSteepPairs]
+    · intro xy xy_def
+      exact Set.mem_of_mem_of_subset xy_def.left t_def
+  have Fs_neBot : Fs.NeBot := by
+    simp [Fs, Filter.generate_neBot_iff]
+    intro T T_def T_finite
+    have Tmax_exists : ∃ n : ℕ, ∀ t ∈ T, toSteepPairs n ⊆ t := by
+      apply T_finite.induction_on_subset (motive := fun s _ => ∃ n : ℕ, ∀ t ∈ s, toSteepPairs n ⊆ t)
+      · use 0
+        simp
+      · have toSteepPairs_mono : ∀ m n, m ≤ n → toSteepPairs n ⊆ toSteepPairs m := by
+          intro m n m_le_n
+          simp [toSteepPairs]
+          intro a b ab_mem_kxk h
+          apply And.intro ab_mem_kxk
+          calc ↑m * edist a b
+            _ ≤ ↑n * edist a b := mul_le_mul_of_nonneg_right (Nat.cast_le.2 m_le_n) (by simp)
+            _ < edist (f a) (f b) := h
+        intro a s a_mem_T s_subset_T a_not_mem_s pre_exists_n
+        obtain ⟨pre_n, pre_n_def⟩ := pre_exists_n
+        obtain ⟨na, hna⟩ := Set.mem_of_mem_of_subset a_mem_T T_def
+        use (max na pre_n)
+        intro t t_def
+        obtain t_eq_a | t_mem_s := t_def
+        · have hmax : na ≤ max na pre_n := by apply le_max_left
+          rewrite [t_eq_a, ←hna]
+          apply toSteepPairs_mono na (max na pre_n) hmax
+        · have hmax : pre_n ≤ max na pre_n := by apply le_max_right
+          apply subset_trans (toSteepPairs_mono pre_n (max na pre_n) hmax) (pre_n_def t t_mem_s)
+    obtain ⟨n, hn⟩ := Tmax_exists
+    have toSteepPairs_n_nonempty : (toSteepPairs n).Nonempty := by
+      specialize h n
+      simp [LipschitzOnWith] at h
+      obtain ⟨x, hx, y, hy, hxy⟩ := h
+      use (x, y)
+      simp [toSteepPairs]
+      apply And.intro
+      · simp [Set.prod, hx, hy]
+      · --rewrite [dist_edist, dist_edist, ←ENNReal.toReal_ofReal (Nat.cast_nonneg n), ←ENNReal.toReal_mul, ENNReal.toReal_lt_toReal sorry sorry]
+        simp [hxy]
+
+    obtain ⟨xy, hxy⟩ := toSteepPairs_n_nonempty
+    use xy.1, xy.2
+    intro t ht
+    apply Set.mem_of_mem_of_subset hxy (hn t ht)
+
+  obtain ⟨⟨x, y⟩, ⟨hx, hy⟩, hxy⟩ := kxk_isCompact Fs_le_P_kxk
+  simp at hx
+  simp at hy
+  let d := (dist x y) / 3
+  by_cases d_pos : 0 < d
+  · let Bxy := ((Metric.ball x d) ∩ s').prod ((Metric.ball y d) ∩ s')
+    have Bxy_mem_nhds_xy : Bxy ∈ 𝓝 (x, y) := by
+      rewrite [mem_nhds_iff]
+      use Bxy
+      apply And.intro (by rfl)
+      apply And.intro
+      · apply IsOpen.prod
+        · apply IsOpen.inter Metric.isOpen_ball s'_open
+        · apply IsOpen.inter Metric.isOpen_ball s'_open
+      · simp only [Bxy]
+        apply Set.mem_prod.2
+        apply And.intro
+        · apply And.intro
+          · exact Metric.mem_ball_self d_pos
+          · apply Set.mem_of_mem_of_subset hx k_subset_s'
+        · apply And.intro
+          · exact Metric.mem_ball_self d_pos
+          · apply Set.mem_of_mem_of_subset hy k_subset_s'
+    rewrite [clusterPt_iff_nonempty] at hxy
+    let V := toSteepPairs (Nat.ceil (2 * M / d))
+    have V_mem_Fs : V ∈ Fs := by
+      apply Filter.mem_generate_of_mem
+      use (Nat.ceil (2 * M / d))
+    obtain ⟨⟨xi, yi⟩, xyi_mem_Bxy, xyi_mem_V⟩ := hxy Bxy_mem_nhds_xy V_mem_Fs
+    have hdist_xi_yi : d < dist xi yi := by
+      have dist_x_xi_lt_d : dist x xi < d := by
+        rewrite [dist_comm]
+        apply Metric.mem_ball.1 xyi_mem_Bxy.left.left
+      have dist_x_xi_lt_d : dist yi y < d := Metric.mem_ball.1 xyi_mem_Bxy.right.left
+      calc d
+        _ = dist x y - d - d := by ring
+        _ ≤ dist x xi + dist xi y - d - d := by linarith [dist_triangle x xi y]
+        _ ≤ dist x xi - d + dist xi yi + dist yi y - d := by linarith [dist_triangle xi yi y]
+        _ < dist xi yi := by linarith
+
+    have hcontra : 2 * M < M + M := by
+      have pairDist_pos : 0 < 2 * M / d := by
+        apply div_pos (by linarith) d_pos
+      have c_pos : 0 < ((Int.ceil (2 * M / d)) : ℝ) := by
+        have h : 0 < Int.ceil (2 * M / d) := Int.ceil_pos.2 pairDist_pos
+        exact Int.cast_pos.2 h
+      have lhs_pos : 0 ≤ (Int.ceil (2 * M / d)) * dist xi yi := by
+        linarith [mul_nonneg (b := dist xi yi) (le_of_lt c_pos) dist_nonneg]
+      have h' : ↑(Nat.ceil (2 * M / d)) = ENNReal.ofReal (Int.ceil (2 * M / d)) := by
+        simp [←Int.natCast_ceil_eq_ceil (le_of_lt pairDist_pos)]
+
+      simp [V, toSteepPairs, edist_dist] at xyi_mem_V
+      have h := xyi_mem_V.right
+      rewrite [h',
+        ←ENNReal.ofReal_mul (le_of_lt c_pos),
+        ENNReal.ofReal_lt_iff_lt_toReal lhs_pos (by simp),
+        ENNReal.toReal_ofReal dist_nonneg] at h
+
+      calc 2 * M
+        _ = 2 * M * (d * d⁻¹) := by
+          rewrite [Field.mul_inv_cancel d (by linarith)]
+          ring
+        _ = 2 * M / d * d := by ring
+        _ ≤ (Int.ceil (2 * M / d)) * d := mul_le_mul_of_nonneg_right (Int.le_ceil (2 * M / d)) (le_of_lt d_pos)
+        _ ≤ (Int.ceil (2 * M / d)) * (dist xi yi) := by
+          have h : 0 < (Int.ceil (2 * M / d)) := by
+            rewrite [Int.ceil_pos]
+            apply div_pos (by linarith) d_pos
+          apply mul_le_mul_of_nonneg_left (le_of_lt hdist_xi_yi) (by linarith)
+        _ < dist (f xi) (f yi) := h
+        _ ≤ dist (f xi) 0 + dist 0 (f yi) := dist_triangle (f xi) 0 (f yi)
+        _ = dist (f xi) 0 + dist (f yi) 0 := by simp [dist_comm]
+        _ ≤ M + M := by
+          have hMxi := f_bounded_by_M xi xyi_mem_Bxy.left.right
+          have hMyi := f_bounded_by_M yi xyi_mem_Bxy.right.right
+          linarith
+    linarith only [hcontra]
+  · have d_eq_zero : d = 0 := by
+      have d_nonneg : 0 ≤ d := by
+        simp only [d]
+        linarith only [dist_nonneg (x := x) (y := y)]
+      linarith
+    have x_eq_y : x = y := by
+      simpa [d, div_eq_zero_iff] using d_eq_zero
+    rewrite [←x_eq_y] at hxy
+
+    -- Show f is locally Lipschitz
+    have f_differentiable := ContDiffOn.differentiableOn hf (ENat.one_le_iff_ne_zero_withTop.1 hn)
+    have f'_cont := ContDiffOn.fderiv_of_isOpen hf hs (m := 0) hn
+    -- Find a ball about x on which f' is bounded
+    obtain ⟨f'_bdd_s, k_subset_f'_bdd_s, f'_bdd_s_open, f'_bornology_bdd⟩ :=
+      Metric.exists_isOpen_isBounded_image_inter_of_isCompact_of_continuousOn hk hks f'_cont.continuousOn
+    obtain ⟨f'_x'_bd, f'_x'_bdd⟩ := f'_bornology_bdd.exists_norm_le
+    have f'_bdd_s_inter_s_open : IsOpen (f'_bdd_s ∩ s) :=
+      IsOpen.inter f'_bdd_s_open hs
+    have x_mem_f'_bdd_s_inter_s : x ∈ (f'_bdd_s ∩ s) := by
+      apply (Set.mem_inter_iff x f'_bdd_s s).2
+      apply And.intro
+      · exact Set.mem_of_mem_of_subset hx k_subset_f'_bdd_s
+      · exact Set.mem_of_mem_of_subset hx hks
+    obtain ⟨f'_cont_r, f'_cont_r_pos, f'_cont_r_def⟩ := Metric.isOpen_iff.1 f'_bdd_s_inter_s_open x x_mem_f'_bdd_s_inter_s
+    let f'_nhd_r := min f'_cont_r 1
+    have f'_nhd_r_pos : 0 < f'_nhd_r := by simp [f'_nhd_r, f'_cont_r_pos]
+    let f'_nhd := Metric.ball x f'_nhd_r
+    have f'_nhd_mem_nhds_x : f'_nhd ∈ 𝓝 x := by
+      apply Metric.mem_nhds_iff.2
+      use f'_nhd_r
+    have f'_nhd_subset_f'_bdd_s_inter_s : f'_nhd ⊆ (f'_bdd_s ∩ s) := by
+      simp only [f'_nhd, f'_nhd_r]
+      have ball_subset := Metric.ball_subset_ball (x := x) (min_le_left f'_cont_r 1)
+      exact subset_trans ball_subset f'_cont_r_def
+    have f'_nhd_subset_s : f'_nhd ⊆ s :=
+      subset_trans f'_nhd_subset_f'_bdd_s_inter_s Set.inter_subset_right
+    have f'_nhd_convex : Convex ℝ f'_nhd := convex_ball x f'_nhd_r
+    let f'_nhd_bd := max f'_x'_bd 1
+    have f'_nhd_bd_pos : 0 < f'_nhd_bd := by simp [f'_nhd_bd]
+    have f'_nhd_bdd : ∀ x' ∈ f'_nhd, ‖fderiv ℝ f x'‖ ≤ f'_nhd_bd := by
+      intro x' x'_mem_f'_nhd
+      have x'_mem_f'_bdd_s_inter_s : x' ∈ (f'_bdd_s ∩ s) := by
+        exact Set.mem_of_mem_of_subset x'_mem_f'_nhd f'_nhd_subset_f'_bdd_s_inter_s
+      have f'_x'_mem_image : fderiv ℝ f x' ∈ fderiv ℝ f '' (f'_bdd_s ∩ s) :=
+        Set.mem_image_of_mem (fderiv ℝ f) x'_mem_f'_bdd_s_inter_s
+      specialize f'_x'_bdd (fderiv ℝ f x') f'_x'_mem_image
+      simp [f'_nhd_bd, f'_x'_bdd]
+    have f_diffble_on_nhd : ∀ x' ∈ f'_nhd, DifferentiableAt ℝ f x' := by
+      intro x' x'_mem_f'_nhd
+      apply f_differentiable.differentiableAt
+      apply mem_nhds_iff.2
+      use f'_nhd
+      apply And.intro f'_nhd_subset_s
+      apply And.intro
+      · simp [f'_nhd, Metric.isOpen_ball]
+      · exact x'_mem_f'_nhd
+    have f_lip : ∀ xi xj, (hxi : xi ∈ f'_nhd) → (hxj : xj ∈ f'_nhd) → ‖f xj - f xi‖ ≤ f'_nhd_bd * ‖xj - xi‖ := by
+      intro xi xj hxi hxj
+      exact Convex.norm_image_sub_le_of_norm_fderiv_le (s := f'_nhd) f_diffble_on_nhd f'_nhd_bdd f'_nhd_convex hxi hxj
+
+    -- Find xi and xj which violate f being locally Lipschitz
+    have Fs_eventually_far : Fs.Eventually (fun (xx : E × E) =>
+        f'_nhd_bd.toNNReal * (edist xx.1 xx.2) < edist (f xx.1) (f xx.2)) := by
+      rewrite [Filter.eventually_iff, Filter.mem_generate_iff]
+      use { toSteepPairs (Nat.ceil f'_nhd_bd + 1) }
+      apply And.intro (by simp)
+      apply And.intro (by simp)
+      simp [toSteepPairs]
+      intro a b _ h
+      by_cases hcases : edist a b = 0
+      · rewrite [hcases, mul_zero] at h
+        rewrite [hcases, mul_zero]
+        exact h
+      · have edist_a_b_finite : edist a b ≠ ⊤ := by
+          by_contra edist_a_b_top
+          simp [edist_a_b_top] at h
+        have h' : ↑f'_nhd_bd.toNNReal < (↑⌈f'_nhd_bd⌉₊ + (1 : ENNReal)) := by
+          calc ↑f'_nhd_bd.toNNReal
+            _ ≤ ↑⌈f'_nhd_bd⌉₊ := by
+              apply ENNReal.coe_le_coe.2
+              apply Real.toNNReal_le_natCast.2
+              apply Nat.le_ceil
+            _ < (↑⌈f'_nhd_bd⌉₊ + (1 : ENNReal)) := by simp [ENNReal.lt_add_right]
+        calc ↑f'_nhd_bd.toNNReal * edist a b
+          _ < (↑⌈f'_nhd_bd⌉₊ + (1 : ENNReal)) * edist a b :=
+            ENNReal.mul_lt_mul_left hcases edist_a_b_finite h'
+          _ < edist (f a) (f b) := h
+    have Fs_frequently_far := ClusterPt.frequently' hxy Fs_eventually_far
+    have f'_nhd_x_f'_nhd_mem_nhds_xx : (f'_nhd.prod f'_nhd) ∈ 𝓝 (x, x) := by
+      apply mem_nhds_prod_iff.2
+      use f'_nhd, f'_nhd_mem_nhds_x, f'_nhd, f'_nhd_mem_nhds_x
+      rfl
+    obtain ⟨⟨xi, xj⟩, ⟨hxi, hxj⟩, hxixj⟩ := Filter.frequently_iff.1 Fs_frequently_far f'_nhd_x_f'_nhd_mem_nhds_xx
+    have dist_fxi_fxj_pos : 0 < dist (f xi) (f xj) := by
+      apply dist_pos.2
+      apply edist_pos.1
+      calc 0
+        _ ≤ ↑f'_nhd_bd.toNNReal * edist xi xj := by simp
+        _ < edist (f xi) (f xj) := hxixj
+    have hcontra : dist (f xi) (f xj) < dist (f xi) (f xj) := by
+      calc dist (f xi) (f xj)
+        _ = ‖f xj - f xi‖ := by simp only [F_nacg.dist_eq, F_nacg.add_comm, F_nacg.sub_eq_add_neg]
+        _ ≤ ↑f'_nhd_bd * ‖xj - xi‖ := f_lip xi xj hxi hxj
+        _ = ↑f'_nhd_bd * (dist xi xj) := by simp only [sub_eq_add_neg, add_comm, E_nacg.dist_eq xi xj]
+        _ < dist (f xi) (f xj) := by
+          apply (ENNReal.ofReal_lt_ofReal_iff dist_fxi_fxj_pos).1
+          rewrite [ENNReal.ofReal_mul (le_of_lt f'_nhd_bd_pos)]
+          rewrite [←ENNReal.ofNNReal_toNNReal]
+          simp [←edist_dist, hxixj]
+    linarith only [hcontra]
+
+-- Extends local Picard-Lindelof to interval (-ε, ∞)
 -- Required additional hypotheses: K must be compact and invariant wrt all integral curves starting in K
+structure PicardLindelofParams
+    {E : Type u_1} [NormedAddCommGroup E] [NormedSpace ℝ E] [CompleteSpace E]
+    (f : E → E) where
+  x₀ : E
+  ε : ℝ
+  ε_pos : 0 < ε
+  a : NNReal
+  r : NNReal
+  L : NNReal
+  K : NNReal
+  r_pos : 0 < r
+  h : ∀ (t₀ : ℝ), IsPicardLindelof (Function.const ℝ f) (tmin := t₀ - ε) (tmax := t₀ + ε) (by use t₀; simp [le_of_lt ε_pos]) x₀ a r L K
+
+noncomputable def glued_sol
+    {E : Type u_1} [NormedAddCommGroup E] [NormedSpace ℝ E] [CompleteSpace E]
+    {s k : Set E} [(x : E) → Decidable (x ∈ k)] {f : E → E}
+    (to_params : s → PicardLindelofParams f)
+    (to_nhd : s → Set E)
+    {xs : Set s} (xs_def : k ⊆ ⋃ i ∈ xs, to_nhd i)
+    {ε : ℝ} (ε_pos : 0 < ε) (x₀ : E) (t : ℝ) :
+    E := by
+  if x₀_mem_k : x₀ ∈ k
+  then
+    if t_valid : -ε ≤ t
+    then
+      have x_exists : ∃ x ∈ xs, x₀ ∈ to_nhd x := by
+        have x_subset_union_nhds := Set.mem_of_mem_of_subset x₀_mem_k xs_def
+        rewrite [Set.mem_iUnion] at x_subset_union_nhds
+        obtain ⟨x, x₀_mem_nhd_x⟩ := x_subset_union_nhds
+        simp at x₀_mem_nhd_x
+        use x
+      let x := Classical.choose x_exists
+      let x_picardLindelofParams := to_params x
+      have local_sol_exists := IsPicardLindelof.exists_forall_mem_closedBall_eq_hasDerivWithinAt_lipschitzOnWith (x_picardLindelofParams.h 0)
+      let local_sol := Classical.choose local_sol_exists
+
+      if t ≤ ε
+      then exact local_sol x₀ t
+      else exact glued_sol to_params to_nhd xs_def ε_pos (local_sol x₀ ε) (t - ε)
+    else exact x₀
+  else exact x₀
+termination_by Nat.floor (t / ε)
+decreasing_by
+  have ε_invertible : Invertible ε := by
+    apply invertibleOfNonzero
+    linarith
+  rename_i t_large
+  simp at t_large
+  have t_div_ε_ge_1 : 1 < t / ε := by
+    calc 1
+      _ = ε / ε := by simp
+      _ < t / ε := div_lt_div_of_pos_right t_large ε_pos
+  ring_nf
+  simp [←division_def, Nat.floor_pos, le_of_lt t_div_ε_ge_1]
+
 theorem IsPicardLindelof.exists_hasDerivAt_lipschitzWith
     {E : Type u_1} [NormedAddCommGroup E] [NormedSpace ℝ E] [CompleteSpace E]
-      {s : Set E} (hs : IsCompact s) {f : E → E} (hf : ContDiffOn ℝ 1 f s)
-      (hi : ∀ α : ℝ → E, α 0 ∈ s → IsIntegralCurveOn α (Function.const ℝ f) (Set.Ici 0) → ∀ t : ℝ, 0 ≤ t → α t ∈ s) :
-    ∃ sol : E → ℝ → E, ∀ x ∈ s,
+      {s k : Set E} [(x : E) → Decidable (x ∈ k)] {f : E → E} (hf : ContDiffOn ℝ 1 f s) (hs : IsOpen s) (hk : IsCompact k) (hks : k ⊆ s)
+      (hi : ∀ α : ℝ → E, α 0 ∈ k → IsIntegralCurveOn α (Function.const ℝ f) (Set.Ici 0) → ∀ t : ℝ, 0 ≤ t → α t ∈ k) :
+    ∃ sol : E → ℝ → E, ∀ x ∈ k,
       sol x 0 = x
-        ∧ ∃ nε < (0 : ℝ), IsIntegralCurveOn (sol x) (Function.const ℝ f) (Set.Ioi nε)
-        ∧ ∃ L' : NNReal, ∀ t : ℝ, 0 ≤ t → LipschitzOnWith L' (fun (x : E) => sol x t) s := by sorry
+        ∧ (∃ nε < (0 : ℝ), IsIntegralCurveOn (sol x) (Function.const ℝ f) (Set.Ioi nε))
+        ∧ ∃ L' : NNReal, ∀ t : ℝ, 0 ≤ t → LipschitzOnWith L' (fun (x : E) => sol x t) k := by
+  let to_params : s → PicardLindelofParams f := fun (x₀ : s) => by
+    have s_mem_nhds_x₀ : s ∈ 𝓝 (x₀ : E) := by
+      simp [mem_nhds_iff]
+      use s
+      simp [hs]
+    have h0 := IsPicardLindelof.of_contDiffAt_one (hf.contDiffAt s_mem_nhds_x₀)
+    let ε := Classical.choose h0
+    have h1 := Classical.choose_spec h0
+    let ε_pos : 0 < ε := Classical.choose h1
+    have h2 := Classical.choose_spec h1
+    let a := Classical.choose h2
+    have h3 := Classical.choose_spec h2
+    let r := Classical.choose h3
+    have h4 := Classical.choose_spec h3
+    let L := Classical.choose h4
+    have h5 := Classical.choose_spec h4
+    let K := Classical.choose h5
+    have h6 := Classical.choose_spec h5
+    let r_pos := Classical.choose h6
+    have h7 := Classical.choose_spec h6
+    have h : ∀ (t₀ : ℝ), IsPicardLindelof (Function.const ℝ f) (tmin := t₀ - ε) (tmax := t₀ + ε) (by use t₀; simp [le_of_lt ε_pos]) x₀ a r L K := h7
+    exact ⟨x₀, ε, ε_pos, a, r, L, K, r_pos, h⟩
+  let to_nhd : s → Set E := fun (x₀ : s) => Metric.ball x₀ (to_params x₀).r
+  have exists_finite_cover : ∃ (t : Finset s), k ⊆ ⋃ i ∈ t, to_nhd i := by
+    apply IsCompact.elim_finite_subcover hk to_nhd
+    · simp [to_nhd]
+    · intro x x_mem_k
+      have x_mem_s := Set.mem_of_mem_of_subset x_mem_k hks
+      simp [to_nhd]
+      use x, x_mem_s
+      simp [(to_params ⟨x, x_mem_s⟩).r_pos]
+  obtain ⟨xs, xs_def⟩ := exists_finite_cover
+
+  -- Show that if xs is empty then the statement is trivially true
+  by_cases xs_nonempty : xs = ∅
+  · have k_empty : k = ∅ := by
+      simp [xs_nonempty] at xs_def
+      exact xs_def
+    use fun (x : E) => Function.const ℝ x
+    simp [k_empty]
+  simp [←Finset.nonempty_iff_ne_empty] at xs_nonempty
+
+  let ε := Finset.min' (xs.image (fun (x : s) => (to_params x).ε)) (by apply xs_nonempty.image)
+  have ε_pos : 0 < ε := by
+    simp [ε]
+    intro ε' x' x'_mem_s x'_mem_xs ε'_def
+    rewrite [←ε'_def]
+    exact (to_params ⟨x', x'_mem_s⟩).ε_pos
+  let sol := glued_sol to_params to_nhd xs_def ε_pos
+  use sol
+
+  intro x₀ x₀_mem_k
+
+  have x_exists : ∃ x ∈ xs, x₀ ∈ to_nhd x := by
+    have x_subset_union_nhds := Set.mem_of_mem_of_subset x₀_mem_k xs_def
+    rewrite [Set.mem_iUnion] at x_subset_union_nhds
+    obtain ⟨x, x₀_mem_nhd_x⟩ := x_subset_union_nhds
+    simp at x₀_mem_nhd_x
+    use x
+  let x := Classical.choose x_exists
+  have x_def := Classical.choose_spec x_exists
+  let x_picardLindelofParams := to_params x
+  let local_sol_exists := IsPicardLindelof.exists_forall_mem_closedBall_eq_hasDerivWithinAt_lipschitzOnWith (x_picardLindelofParams.h 0)
+  let local_sol := Classical.choose local_sol_exists
+  have local_sol_def := Classical.choose_spec local_sol_exists
+
+  apply And.intro
+  · dsimp [sol]
+    simp (config := {singlePass := true}) only [glued_sol]
+    simp [x₀_mem_k, le_of_lt ε_pos]
+    have x₀_mem_ball : x₀ ∈ Metric.closedBall (x : E) x_picardLindelofParams.r :=
+      Set.mem_of_mem_of_subset x_def.right Metric.ball_subset_closedBall
+    exact (local_sol_def.left x₀ x₀_mem_ball).left
+  apply And.intro
+  · use -ε
+    apply And.intro
+    · simp [ε]
+      intro ε' x' x'_mem_s x'_mem_xs ε'_def
+      rewrite [←ε'_def]
+      exact (to_params ⟨x', x'_mem_s⟩).ε_pos
+    · sorry
+  · -- k is compact, just use the fact that all the local_sol are continuous
+    let L' := Finset.max' (xs.image (fun (x : s) => (to_params x).L)) (by apply xs_nonempty.image)
+    use L'
+    intro t t_nonneg
+    intro x x_mem_k y y_mem_k
+    simp (config := { singlePass := true }) [sol, glued_sol]
+    have nε_le_t : -ε ≤ t := by sorry
+    simp [x_mem_k, y_mem_k, nε_le_t]
+    by_cases hn : Nat.floor (t / ε) = 0
+    · have t_le_ε : t ≤ ε := by
+        simp [div_lt_one ε_pos] at hn
+        exact le_of_lt hn
+      simp [t_le_ε]
+      sorry
+    · sorry
+
 
 -- Two functions that are eventually equal must Tendsto atTop together
 theorem tendsto_atTop_of_eventually_eq {X : Type u} [TopologicalSpace X]
@@ -118,12 +544,12 @@ variable {U : Type} [NormedAddCommGroup U] [NormedSpace ℝ U] [CompleteSpace U]
 def is_invariant (A : Set U) (y : ℝ → U) :=
     ∀ t : ℝ, 0 ≤ t → y t ∈ A
 
-variable {K : Set U} {F : U → U}
+variable {K : Set U} {F : U → U} [(x : U) → Decidable (x ∈ K)]
 
 def is_sol (F : U → U) (K : Set U) (sol : U → ℝ → U) :=
     ∀ x ∈ K,
       sol x 0 = x
-        ∧ ∃ nε < (0 : ℝ), IsIntegralCurveOn (sol x) (Function.const ℝ F) (Set.Ioi nε)
+        ∧ (∃ nε < (0 : ℝ), IsIntegralCurveOn (sol x) (Function.const ℝ F) (Set.Ioi nε))
         ∧ ∃ L' : NNReal, ∀ t : ℝ, 0 ≤ t → LipschitzOnWith L' (fun (x : U) => sol x t) K
 
 structure IsLaSalle (F : U → U) (K : Set U) where
@@ -134,16 +560,14 @@ structure IsLaSalle (F : U → U) (K : Set U) where
 
 variable (isLaSalle : IsLaSalle F K)
 
-theorem IsLaSalle.of_contDiffOn_open_superset {F : U → U} {K : Set U} {O : Set U}
+theorem IsLaSalle.of_contDiffOn_open_superset {O : Set U}
     (K_compact : IsCompact K) (K_invariant : ∀ y : ℝ → U, y 0 ∈ K → IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) → is_invariant K y)
     (ho : IsOpen O) (hf : ContDiffOn ℝ 1 F O) (hk : K ⊆ O) :
     IsLaSalle F K := by
   obtain ⟨L, L_def⟩ := ContDiffOn.exists_lipschitzOnWith' hf (by trivial) ho K_compact hk
-  have F_lipschitz : ∃ L, LipschitzOnWith L F K := by
-    use L
-    simp [L_def.mono hk]
+  have F_lipschitz : ∃ L, LipschitzOnWith L F K := by use L
   have sol_exists : ∃ sol : U → ℝ → U, is_sol F K sol :=
-    IsPicardLindelof.exists_hasDerivAt_lipschitzWith K_compact (hf.mono hk) K_invariant
+    IsPicardLindelof.exists_hasDerivAt_lipschitzWith hf ho K_compact hk K_invariant
   exact ⟨K_compact, K_invariant, F_lipschitz, sol_exists⟩
 
 noncomputable def is_invariant_wrt_sols (A : Set U) :=
@@ -155,7 +579,7 @@ lemma K_invariant_wrt_sols :
   let sol_def := Classical.choose_spec isLaSalle.sol_exists
   intro y0 y0_def
   let y := sol y0
-  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def y0 y0_def
+  obtain ⟨y_0_eq_y0, ⟨nε, nε_neg, y_integral_curve_on_Ioi⟩, _⟩ := sol_def y0 y0_def
   have y_integral_curve_on_Ici : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) :=
     IsIntegralCurveOn.mono y_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nε_neg)
   have y_0_mem_K : y 0 ∈ K := by
@@ -223,7 +647,7 @@ lemma limS_subset_K : limS isLaSalle K ⊆ K := by
   rewrite [limS, Set.mem_iUnion₂] at p_def
   obtain ⟨y0, y0_def, y_def⟩ := p_def
   let y := sol y0
-  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def y0 y0_def
+  obtain ⟨y_0_eq_y0, ⟨nε, nε_neg, y_integral_curve_on_Ioi⟩, _⟩ := sol_def y0 y0_def
   have y_integral_curve_on_Ici : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) :=
     IsIntegralCurveOn.mono y_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nε_neg)
   rewrite [←y_0_eq_y0] at y0_def
@@ -359,7 +783,7 @@ lemma invariant_pos_limit_set {y0 : U} (y0_def : y0 ∈ K) :
   let z := sol z0
 
   -- Obtain a couple properties of sol
-  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi, _⟩ := sol_def y0 y0_def
+  obtain ⟨y_0_eq_y0, ⟨nε, nε_neg, y_integral_curve_on_Ioi⟩, _⟩ := sol_def y0 y0_def
   have y_integral_curve_on_Ici : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) :=
     IsIntegralCurveOn.mono y_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nε_neg)
   have y_0_mem_K : y 0 ∈ K := by
@@ -367,7 +791,7 @@ lemma invariant_pos_limit_set {y0 : U} (y0_def : y0 ∈ K) :
     exact y0_def
   have z0_mem_K := Set.mem_of_mem_of_subset z0_def
       (clusterpts_subset_of_compact_invariant isLaSalle K y0_def (by rfl) isLaSalle.K_compact (K_invariant_wrt_sols isLaSalle))
-  obtain ⟨_, _, _, _, L', L'_def⟩ := sol_def z0 z0_mem_K
+  obtain ⟨_, _, L', L'_def⟩ := sol_def z0 z0_mem_K
 
   -- Get a ball about zt. We will need to show that y is frequently in this ball.
   rewrite [cluster_at_infinity, Set.mem_setOf, mapClusterPt_iff_frequently]
@@ -412,7 +836,7 @@ lemma invariant_pos_limit_set {y0 : U} (y0_def : y0 ∈ K) :
   refine Set.mem_of_mem_of_subset ?_ ε_ball_subset
   let yτ := sol (y τ)
   have y_continues : y (τ + t) = yτ t := by
-    obtain ⟨yτ_0_eq_y_τ, nετ, nετ_neg, yτ_integral_curve_on_Ioi, _⟩ :=
+    obtain ⟨yτ_0_eq_y_τ, ⟨nετ, nετ_neg, yτ_integral_curve_on_Ioi⟩, _⟩ :=
       sol_def (y τ) (isLaSalle.K_invariant y y_0_mem_K y_integral_curve_on_Ici τ τ_nonneg)
     have yτ_integral_curve_on_Ici : IsIntegralCurveOn yτ (Function.const ℝ F) (Set.Ici 0) :=
       IsIntegralCurveOn.mono yτ_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nετ_neg)
@@ -477,7 +901,7 @@ lemma stable_limS (V : U → ℝ) :
 
   -- Some properties of z will come from the fact that p is a cluster point of some solution y
   let y := sol y0
-  obtain ⟨y_0_eq_y0, nε, nε_neg, y_integral_curve_on_Ioi_choose, _⟩ := sol_def y0 y0_mem_K
+  obtain ⟨y_0_eq_y0, ⟨nε, nε_neg, y_integral_curve_on_Ioi_choose⟩, _⟩ := sol_def y0 y0_mem_K
   have y_integral_curve_on_Ioi : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ioi nε) := y_integral_curve_on_Ioi_choose
   have y_integral_curve_on_Ici : IsIntegralCurveOn y (Function.const ℝ F) (Set.Ici 0) :=
     IsIntegralCurveOn.mono y_integral_curve_on_Ioi (Set.Ici_subset_Ioi.2 nε_neg)
@@ -582,7 +1006,7 @@ lemma stable_limS (V : U → ℝ) :
     exact tendsto_atTop_unique_of_mapClusterPt Vy_converges_to_V_p V_p'_mapClusterPt
 
   let z := sol p
-  obtain ⟨z_0_eq_p_choose, nε, nε_neg, z_integral_curve_on_Ioi_choose, _⟩ := sol_def p p_mem_K
+  obtain ⟨z_0_eq_p_choose, ⟨nε, nε_neg, z_integral_curve_on_Ioi_choose⟩, _⟩ := sol_def p p_mem_K
   have z_integral_curve_on_Ioi : IsIntegralCurveOn z (Function.const ℝ F) (Set.Ioi nε) := z_integral_curve_on_Ioi_choose
   have z_0_eq_p : z 0 = p := z_0_eq_p_choose
   have z_0_mem_K : z 0 ∈ K := by
