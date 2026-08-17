@@ -11,290 +11,28 @@ import Mathlib.Topology.Defs.Filter
 open Filter Topology
 
 set_option linter.unusedSectionVars false
+--set_option profiler true
 
 
 
 -- Theorems which might be useful to add to Mathlib
 
--- Result when f is continuous on an open set containing a compact set
+-- Result when f is contdiff on an open set containing a compact set
 theorem ContDiffOn.exists_lipschitzOnWith' {E : Type u_4} {F : Type u_5}
     [E_nacg : NormedAddCommGroup E] [NormedSpace ℝ E]
     [F_nacg : NormedAddCommGroup F] [NormedSpace ℝ F]
     {s k : Set E} {f : E → F} {n : WithTop ℕ∞} (hf : ContDiffOn ℝ n f s) (hn : 1 ≤ n)
     (hs : IsOpen s) (hk : IsCompact k) (hks : k ⊆ s) :
     ∃ (K : NNReal), LipschitzOnWith K f k := by
-      -- https://math.stackexchange.com/a/2338876
-  by_contra h
-  push Not at h
-
-  -- Show f is bounded
-  have hf' : ∀ x ∈ k, ContinuousAt f x := by
-    intro x hx
-    apply hf.continuousOn.continuousAt
-    apply mem_nhds_iff.2
-    use s
-    simp [hs, Set.mem_of_mem_of_subset hx hks]
-  obtain ⟨s', k_subset_s', s'_open, f_s'_bounded⟩ := Metric.exists_isOpen_isBounded_image_of_isCompact_of_forall_continuousAt hk hf'
-  obtain ⟨M', hM'⟩ := Bornology.IsBounded.subset_closedBall f_s'_bounded 0
-  let M := max M' 1
-  have hM : f '' s' ⊆ Metric.closedBall 0 M := by
-    apply subset_trans hM'
-    apply Metric.closedBall_subset_closedBall
-    simp [M]
-  have M_pos : 0 < M := by simp [M]
-  have f_bounded_by_M : ∀ x ∈ s', dist (f x) 0 ≤ M := by
-    intro x hx
-    apply Metric.mem_closedBall.1
-    have f_x_mem_f_s' : f x ∈ f '' s' := by
-      use x
-    apply Set.mem_of_mem_of_subset f_x_mem_f_s' hM
-
-  -- Show f is unbounded
-  -- Nat has better coercions than Real, so we use n : Nat instead of n : Real
-  let toSteepPairs := fun (n : ℕ) => {xy ∈ (Set.prod k k) | n * edist xy.1 xy.2 < edist (f xy.1) (f xy.2)}
-  let Fs := Filter.generate {toSteepPairs n | n : ℕ}
-  have kxk_isCompact := IsCompact.prod hk hk
-  have Fs_le_P_kxk : Fs ≤ 𝓟 (Set.prod k k) := by
-    intro t t_def
-    simp [mem_principal] at t_def
-    rewrite [mem_generate_iff]
-    use {{xy ∈ (Set.prod k k) | f xy.1 ≠ f xy.2}}
-    simp
-    apply And.intro
-    · use 0
-      simp [toSteepPairs]
-    · intro xy xy_def
-      exact Set.mem_of_mem_of_subset xy_def.left t_def
-  have Fs_neBot : Fs.NeBot := by
-    simp [Fs, Filter.generate_neBot_iff]
-    intro T T_def T_finite
-    have Tmax_exists : ∃ n : ℕ, ∀ t ∈ T, toSteepPairs n ⊆ t := by
-      apply T_finite.induction_on_subset (motive := fun s _ => ∃ n : ℕ, ∀ t ∈ s, toSteepPairs n ⊆ t)
-      · use 0
-        simp
-      · have toSteepPairs_mono : ∀ m n, m ≤ n → toSteepPairs n ⊆ toSteepPairs m := by
-          intro m n m_le_n
-          simp [toSteepPairs]
-          intro a b ab_mem_kxk h
-          apply And.intro ab_mem_kxk
-          calc ↑m * edist a b
-            _ ≤ ↑n * edist a b := mul_le_mul_of_nonneg_right (Nat.cast_le.2 m_le_n) (by simp)
-            _ < edist (f a) (f b) := h
-        intro a s a_mem_T s_subset_T a_not_mem_s pre_exists_n
-        obtain ⟨pre_n, pre_n_def⟩ := pre_exists_n
-        obtain ⟨na, hna⟩ := Set.mem_of_mem_of_subset a_mem_T T_def
-        use (max na pre_n)
-        intro t t_def
-        obtain t_eq_a | t_mem_s := t_def
-        · have hmax : na ≤ max na pre_n := by apply le_max_left
-          rewrite [t_eq_a, ←hna]
-          apply toSteepPairs_mono na (max na pre_n) hmax
-        · have hmax : pre_n ≤ max na pre_n := by apply le_max_right
-          apply subset_trans (toSteepPairs_mono pre_n (max na pre_n) hmax) (pre_n_def t t_mem_s)
-    obtain ⟨n, hn⟩ := Tmax_exists
-    have toSteepPairs_n_nonempty : (toSteepPairs n).Nonempty := by
-      specialize h n
-      simp [LipschitzOnWith] at h
-      obtain ⟨x, hx, y, hy, hxy⟩ := h
-      use (x, y)
-      simp [toSteepPairs]
-      apply And.intro
-      · simp [Set.prod, hx, hy]
-      · --rewrite [dist_edist, dist_edist, ←ENNReal.toReal_ofReal (Nat.cast_nonneg n), ←ENNReal.toReal_mul, ENNReal.toReal_lt_toReal sorry sorry]
-        simp [hxy]
-
-    obtain ⟨xy, hxy⟩ := toSteepPairs_n_nonempty
-    use xy.1, xy.2
-    intro t ht
-    apply Set.mem_of_mem_of_subset hxy (hn t ht)
-
-  obtain ⟨⟨x, y⟩, ⟨hx, hy⟩, hxy⟩ := kxk_isCompact Fs_le_P_kxk
-  simp at hx
-  simp at hy
-  let d := (dist x y) / 3
-  by_cases d_pos : 0 < d
-  · let Bxy := ((Metric.ball x d) ∩ s').prod ((Metric.ball y d) ∩ s')
-    have Bxy_mem_nhds_xy : Bxy ∈ 𝓝 (x, y) := by
-      rewrite [mem_nhds_iff]
-      use Bxy
-      apply And.intro (by rfl)
-      apply And.intro
-      · apply IsOpen.prod
-        · apply IsOpen.inter Metric.isOpen_ball s'_open
-        · apply IsOpen.inter Metric.isOpen_ball s'_open
-      · simp only [Bxy]
-        apply Set.mem_prod.2
-        apply And.intro
-        · apply And.intro
-          · exact Metric.mem_ball_self d_pos
-          · apply Set.mem_of_mem_of_subset hx k_subset_s'
-        · apply And.intro
-          · exact Metric.mem_ball_self d_pos
-          · apply Set.mem_of_mem_of_subset hy k_subset_s'
-    rewrite [clusterPt_iff_nonempty] at hxy
-    let V := toSteepPairs (Nat.ceil (2 * M / d))
-    have V_mem_Fs : V ∈ Fs := by
-      apply Filter.mem_generate_of_mem
-      use (Nat.ceil (2 * M / d))
-    obtain ⟨⟨xi, yi⟩, xyi_mem_Bxy, xyi_mem_V⟩ := hxy Bxy_mem_nhds_xy V_mem_Fs
-    have hdist_xi_yi : d < dist xi yi := by
-      have dist_x_xi_lt_d : dist x xi < d := by
-        rewrite [dist_comm]
-        apply Metric.mem_ball.1 xyi_mem_Bxy.left.left
-      have dist_x_xi_lt_d : dist yi y < d := Metric.mem_ball.1 xyi_mem_Bxy.right.left
-      calc d
-        _ = dist x y - d - d := by ring
-        _ ≤ dist x xi + dist xi y - d - d := by linarith [dist_triangle x xi y]
-        _ ≤ dist x xi - d + dist xi yi + dist yi y - d := by linarith [dist_triangle xi yi y]
-        _ < dist xi yi := by linarith
-
-    have hcontra : 2 * M < M + M := by
-      have pairDist_pos : 0 < 2 * M / d := by
-        apply div_pos (by linarith) d_pos
-      have c_pos : 0 < ((Int.ceil (2 * M / d)) : ℝ) := by
-        have h : 0 < Int.ceil (2 * M / d) := Int.ceil_pos.2 pairDist_pos
-        exact Int.cast_pos.2 h
-      have lhs_pos : 0 ≤ (Int.ceil (2 * M / d)) * dist xi yi := by
-        linarith [mul_nonneg (b := dist xi yi) (le_of_lt c_pos) dist_nonneg]
-      have h' : ↑(Nat.ceil (2 * M / d)) = ENNReal.ofReal (Int.ceil (2 * M / d)) := by
-        simp [←Int.natCast_ceil_eq_ceil (le_of_lt pairDist_pos)]
-
-      simp [V, toSteepPairs, edist_dist] at xyi_mem_V
-      have h := xyi_mem_V.right
-      rewrite [h',
-        ←ENNReal.ofReal_mul (le_of_lt c_pos),
-        ENNReal.ofReal_lt_iff_lt_toReal lhs_pos (by simp),
-        ENNReal.toReal_ofReal dist_nonneg] at h
-
-      calc 2 * M
-        _ = 2 * M * (d * d⁻¹) := by
-          rewrite [Field.mul_inv_cancel d (by linarith)]
-          ring
-        _ = 2 * M / d * d := by ring
-        _ ≤ (Int.ceil (2 * M / d)) * d := mul_le_mul_of_nonneg_right (Int.le_ceil (2 * M / d)) (le_of_lt d_pos)
-        _ ≤ (Int.ceil (2 * M / d)) * (dist xi yi) := by
-          have h : 0 < (Int.ceil (2 * M / d)) := by
-            rewrite [Int.ceil_pos]
-            apply div_pos (by linarith) d_pos
-          apply mul_le_mul_of_nonneg_left (le_of_lt hdist_xi_yi) (by linarith)
-        _ < dist (f xi) (f yi) := h
-        _ ≤ dist (f xi) 0 + dist 0 (f yi) := dist_triangle (f xi) 0 (f yi)
-        _ = dist (f xi) 0 + dist (f yi) 0 := by simp [dist_comm]
-        _ ≤ M + M := by
-          have hMxi := f_bounded_by_M xi xyi_mem_Bxy.left.right
-          have hMyi := f_bounded_by_M yi xyi_mem_Bxy.right.right
-          linarith
-    linarith only [hcontra]
-  · have d_eq_zero : d = 0 := by
-      have d_nonneg : 0 ≤ d := by
-        simp only [d]
-        linarith only [dist_nonneg (x := x) (y := y)]
-      linarith
-    have x_eq_y : x = y := by
-      simpa [d, div_eq_zero_iff] using d_eq_zero
-    rewrite [←x_eq_y] at hxy
-
-    -- Show f is locally Lipschitz
-    have f_differentiable := ContDiffOn.differentiableOn hf (ENat.one_le_iff_ne_zero_withTop.1 hn)
-    have f'_cont := ContDiffOn.fderiv_of_isOpen hf hs (m := 0) hn
-    -- Find a ball about x on which f' is bounded
-    obtain ⟨f'_bdd_s, k_subset_f'_bdd_s, f'_bdd_s_open, f'_bornology_bdd⟩ :=
-      Metric.exists_isOpen_isBounded_image_inter_of_isCompact_of_continuousOn hk hks f'_cont.continuousOn
-    obtain ⟨f'_x'_bd, f'_x'_bdd⟩ := f'_bornology_bdd.exists_norm_le
-    have f'_bdd_s_inter_s_open : IsOpen (f'_bdd_s ∩ s) :=
-      IsOpen.inter f'_bdd_s_open hs
-    have x_mem_f'_bdd_s_inter_s : x ∈ (f'_bdd_s ∩ s) := by
-      apply (Set.mem_inter_iff x f'_bdd_s s).2
-      apply And.intro
-      · exact Set.mem_of_mem_of_subset hx k_subset_f'_bdd_s
-      · exact Set.mem_of_mem_of_subset hx hks
-    obtain ⟨f'_cont_r, f'_cont_r_pos, f'_cont_r_def⟩ := Metric.isOpen_iff.1 f'_bdd_s_inter_s_open x x_mem_f'_bdd_s_inter_s
-    let f'_nhd_r := min f'_cont_r 1
-    have f'_nhd_r_pos : 0 < f'_nhd_r := by simp [f'_nhd_r, f'_cont_r_pos]
-    let f'_nhd := Metric.ball x f'_nhd_r
-    have f'_nhd_mem_nhds_x : f'_nhd ∈ 𝓝 x := by
-      apply Metric.mem_nhds_iff.2
-      use f'_nhd_r
-    have f'_nhd_subset_f'_bdd_s_inter_s : f'_nhd ⊆ (f'_bdd_s ∩ s) := by
-      simp only [f'_nhd, f'_nhd_r]
-      have ball_subset := Metric.ball_subset_ball (x := x) (min_le_left f'_cont_r 1)
-      exact subset_trans ball_subset f'_cont_r_def
-    have f'_nhd_subset_s : f'_nhd ⊆ s :=
-      subset_trans f'_nhd_subset_f'_bdd_s_inter_s Set.inter_subset_right
-    have f'_nhd_convex : Convex ℝ f'_nhd := convex_ball x f'_nhd_r
-    let f'_nhd_bd := max f'_x'_bd 1
-    have f'_nhd_bd_pos : 0 < f'_nhd_bd := by simp [f'_nhd_bd]
-    have f'_nhd_bdd : ∀ x' ∈ f'_nhd, ‖fderiv ℝ f x'‖ ≤ f'_nhd_bd := by
-      intro x' x'_mem_f'_nhd
-      have x'_mem_f'_bdd_s_inter_s : x' ∈ (f'_bdd_s ∩ s) := by
-        exact Set.mem_of_mem_of_subset x'_mem_f'_nhd f'_nhd_subset_f'_bdd_s_inter_s
-      have f'_x'_mem_image : fderiv ℝ f x' ∈ fderiv ℝ f '' (f'_bdd_s ∩ s) :=
-        Set.mem_image_of_mem (fderiv ℝ f) x'_mem_f'_bdd_s_inter_s
-      specialize f'_x'_bdd (fderiv ℝ f x') f'_x'_mem_image
-      simp [f'_nhd_bd, f'_x'_bdd]
-    have f_diffble_on_nhd : ∀ x' ∈ f'_nhd, DifferentiableAt ℝ f x' := by
-      intro x' x'_mem_f'_nhd
-      apply f_differentiable.differentiableAt
-      apply mem_nhds_iff.2
-      use f'_nhd
-      apply And.intro f'_nhd_subset_s
-      apply And.intro
-      · simp [f'_nhd, Metric.isOpen_ball]
-      · exact x'_mem_f'_nhd
-    have f_lip : ∀ xi xj, (hxi : xi ∈ f'_nhd) → (hxj : xj ∈ f'_nhd) → ‖f xj - f xi‖ ≤ f'_nhd_bd * ‖xj - xi‖ := by
-      intro xi xj hxi hxj
-      exact Convex.norm_image_sub_le_of_norm_fderiv_le (s := f'_nhd) f_diffble_on_nhd f'_nhd_bdd f'_nhd_convex hxi hxj
-
-    -- Find xi and xj which violate f being locally Lipschitz
-    have Fs_eventually_far : Fs.Eventually (fun (xx : E × E) =>
-        f'_nhd_bd.toNNReal * (edist xx.1 xx.2) < edist (f xx.1) (f xx.2)) := by
-      rewrite [Filter.eventually_iff, Filter.mem_generate_iff]
-      use { toSteepPairs (Nat.ceil f'_nhd_bd + 1) }
-      apply And.intro (by simp)
-      apply And.intro (by simp)
-      simp [toSteepPairs]
-      intro a b _ h
-      by_cases hcases : edist a b = 0
-      · rewrite [hcases, mul_zero] at h
-        rewrite [hcases, mul_zero]
-        exact h
-      · have edist_a_b_finite : edist a b ≠ ⊤ := by
-          by_contra edist_a_b_top
-          simp [edist_a_b_top] at h
-        have h' : ↑f'_nhd_bd.toNNReal < (↑⌈f'_nhd_bd⌉₊ + (1 : ENNReal)) := by
-          calc ↑f'_nhd_bd.toNNReal
-            _ ≤ ↑⌈f'_nhd_bd⌉₊ := by
-              apply ENNReal.coe_le_coe.2
-              apply Real.toNNReal_le_natCast.2
-              apply Nat.le_ceil
-            _ < (↑⌈f'_nhd_bd⌉₊ + (1 : ENNReal)) := by simp [ENNReal.lt_add_right]
-        calc ↑f'_nhd_bd.toNNReal * edist a b
-          _ < (↑⌈f'_nhd_bd⌉₊ + (1 : ENNReal)) * edist a b :=
-            ENNReal.mul_lt_mul_left hcases edist_a_b_finite h'
-          _ < edist (f a) (f b) := h
-    have Fs_frequently_far := ClusterPt.frequently' hxy Fs_eventually_far
-    have f'_nhd_x_f'_nhd_mem_nhds_xx : (f'_nhd.prod f'_nhd) ∈ 𝓝 (x, x) := by
-      apply mem_nhds_prod_iff.2
-      use f'_nhd, f'_nhd_mem_nhds_x, f'_nhd, f'_nhd_mem_nhds_x
-      rfl
-    obtain ⟨⟨xi, xj⟩, ⟨hxi, hxj⟩, hxixj⟩ := Filter.frequently_iff.1 Fs_frequently_far f'_nhd_x_f'_nhd_mem_nhds_xx
-    have dist_fxi_fxj_pos : 0 < dist (f xi) (f xj) := by
-      apply dist_pos.2
-      apply edist_pos.1
-      calc 0
-        _ ≤ ↑f'_nhd_bd.toNNReal * edist xi xj := by simp
-        _ < edist (f xi) (f xj) := hxixj
-    have hcontra : dist (f xi) (f xj) < dist (f xi) (f xj) := by
-      calc dist (f xi) (f xj)
-        _ = ‖f xj - f xi‖ := by simp only [F_nacg.dist_eq, F_nacg.add_comm, F_nacg.sub_eq_add_neg]
-        _ ≤ ↑f'_nhd_bd * ‖xj - xi‖ := f_lip xi xj hxi hxj
-        _ = ↑f'_nhd_bd * (dist xi xj) := by simp only [sub_eq_add_neg, add_comm, E_nacg.dist_eq xi xj]
-        _ < dist (f xi) (f xj) := by
-          apply (ENNReal.ofReal_lt_ofReal_iff dist_fxi_fxj_pos).1
-          rewrite [ENNReal.ofReal_mul (le_of_lt f'_nhd_bd_pos)]
-          rewrite [←ENNReal.ofNNReal_toNNReal]
-          simp [←edist_dist, hxixj]
-    linarith only [hcontra]
+  apply LocallyLipschitzOn.exists_lipschitzOnWith_of_compact hk
+  intro x x_mem_k
+  have s_mem_nhds_x : s ∈ 𝓝 x := mem_nhds_iff.2 ⟨s, by rfl, hs, Set.mem_of_mem_of_subset x_mem_k hks⟩
+  obtain ⟨K, t, t_mem_nhds, hl⟩ := ContDiffAt.exists_lipschitzOnWith ((hf.contDiffAt s_mem_nhds_x).of_le hn)
+  use K, t ∩ k
+  apply And.intro
+  · apply mem_nhdsWithin_iff_exists_mem_nhds_inter.2
+    use t
+  · exact hl.mono Set.inter_subset_left
 
 -- Extends local Picard-Lindelof to interval (-ε, ∞)
 -- Required additional hypotheses: K must be compact and invariant wrt all integral curves starting in K
@@ -345,7 +83,7 @@ decreasing_by
     apply invertibleOfNonzero
     linarith
   rename_i t_large
-  simp at t_large
+  rewrite [←lt_iff_not_ge] at t_large
   have t_div_ε_ge_1 : 1 < t / ε := by
     calc 1
       _ = ε / ε := by simp
@@ -471,12 +209,11 @@ theorem tendsto_atTop_of_eventually_eq {X : Type u} [TopologicalSpace X]
   rewrite [tendsto_atTop']
   intro s s_mem_l
   obtain ⟨a', ha'⟩ := h' s s_mem_l
-  use (max a a')
+  use max a a'
   intro b b_def
-  simp at b_def
-  specialize ha b b_def.left
-  specialize ha' b b_def.right
-  simp [←ha, ha']
+  rewrite [ge_iff_le, max_le_iff] at b_def
+  rewrite [←ha b b_def.left]
+  exact ha' b b_def.right
 
 -- Extends antitone Tendsto atTop results from globally antitone to eventually antitone
 theorem tendsto_atTop_of_antitoneOn_Ici {ι : Type u_3} {α : Type u_4}
@@ -487,25 +224,25 @@ theorem tendsto_atTop_of_antitoneOn_Ici {ι : Type u_3} {α : Type u_4}
   let f' := fun (x : ι) => f (max x i)
   have f'_antitone : Antitone f' := by
     intro x y x_le_y
-    simp [f']
+    simp only [f']
     by_cases hx : x ≤ i
     · by_cases hy : y ≤ i
-      · simp [hx, hy]
+      · simp only [hy, sup_of_le_right, hx, Std.le_refl]
       · have y_ge_i := le_of_not_ge hy
-        simp [hx, y_ge_i]
+        simp only [y_ge_i, sup_of_le_left, hx, sup_of_le_right, ge_iff_le]
         apply h_mono
-        · simp
-        · simp [y_ge_i]
+        · simp only [Set.mem_Ici, Std.le_refl]
+        · simp only [Set.mem_Ici, y_ge_i]
         · exact y_ge_i
     · have x_ge_i := le_of_not_ge hx
       have y_ge_i := le_trans x_ge_i x_le_y
-      simp [x_ge_i, y_ge_i]
+      simp only [y_ge_i, sup_of_le_left, x_ge_i, ge_iff_le]
       apply h_mono x_ge_i y_ge_i x_le_y
   have f'_eventually_eq_f : EventuallyEq atTop f' f := by
-    simp [EventuallyEq]
+    simp only [EventuallyEq, eventually_atTop, ge_iff_le]
     use i
     intro x x_large
-    simp [f', x_large]
+    simp only [x_large, sup_of_le_left, f']
   obtain f_to_inf | f_converges := tendsto_atTop_of_antitone f'_antitone
   · left
     apply tendsto_atTop_of_eventually_eq f'_eventually_eq_f f_to_inf
@@ -523,14 +260,15 @@ theorem tendsto_atTop_unique_of_mapClusterPt {α : Type u_1} {β : Type u_2}
     (h' : MapClusterPt b Filter.atTop f) :
     a = b := by
   by_contra a_neq_b
-  simp [tendsto_atTop_nhds] at h
-  simp [mapClusterPt_iff_frequently, frequently_atTop, mem_nhds_iff] at h'
+  rewrite [tendsto_atTop_nhds] at h
+  simp only [mapClusterPt_iff_frequently, mem_nhds_iff, frequently_atTop, ge_iff_le,
+    forall_exists_index, and_imp] at h'
   obtain ⟨Ua, Ub, Ua_open, Ub_open, a_mem_Ua, b_mem_Ub, Ua_disjoint_Ub⟩ := t2_separation a_neq_b
   obtain ⟨N, N_def⟩ := h Ua a_mem_Ua Ua_open
   obtain ⟨n, n_large, f_n_mem_Ub⟩ := h' Ub Ub (by rfl) Ub_open b_mem_Ub N
   have f_n_mem_Ua := N_def n n_large
   let inter := Ua ∩ Ub
-  simp [Disjoint] at Ua_disjoint_Ub
+  simp only [Disjoint, Set.le_eq_subset, Set.bot_eq_empty, Set.subset_empty_iff] at Ua_disjoint_Ub
   have inter_empty := Ua_disjoint_Ub Set.inter_subset_left Set.inter_subset_right
   have f_n_mem_inter : f n ∈ Ua ∩ Ub := And.intro f_n_mem_Ua f_n_mem_Ub
   rewrite [inter_empty] at f_n_mem_inter
@@ -596,9 +334,10 @@ def cluster_at_infinity (y0 : U) : Set U :=
 lemma plim_set_cluster {y0 : U} :
     Γpos (Classical.choose isLaSalle.sol_exists y0) = cluster_at_infinity isLaSalle y0 := by
   obtain ⟨sol, sol_def⟩ := isLaSalle.sol_exists
-  simp [Γpos, cluster_at_infinity]
+  simp only [Γpos, cluster_at_infinity]
   ext p
-  simp [MapClusterPt, ClusterPt, inf_map_atTop_neBot_iff]
+  simp only [gt_iff_lt, ne_eq, Set.mem_iInter, Set.mem_setOf_eq, MapClusterPt, ClusterPt,
+    inf_map_atTop_neBot_iff, ge_iff_le]
   apply Iff.intro
   · intro h Sp Sp_def T
     rewrite [Metric.mem_nhds_iff] at Sp_def
@@ -608,7 +347,7 @@ lemma plim_set_cluster {y0 : U} :
       calc 0 < (1 : ℝ) := by linarith
            _ ≤ (max T 1) := by apply le_max_right
     have hT := hε (max T 1) max_T_1_gt_0
-    simp [←Set.nonempty_iff_ne_empty] at hT
+    simp only [←Set.nonempty_iff_ne_empty] at hT
     obtain ⟨t, t_large, t_def⟩ := hT
     use t
     apply And.intro
@@ -618,7 +357,7 @@ lemma plim_set_cluster {y0 : U} :
     · exact Set.mem_of_mem_of_subset t_def ε_def
   · intro h ε ε_pos T T_pos
     obtain ⟨t, t_large, t_def⟩ := h (Metric.ball p ε) (Metric.ball_mem_nhds p ε_pos) (T + 1)
-    simp [←Set.nonempty_iff_ne_empty]
+    simp only [←Set.nonempty_iff_ne_empty]
     use t
     apply And.intro
     · rewrite [Set.mem_Ioi]
@@ -666,7 +405,7 @@ lemma clusters_in_limS :
   have clusters_in_K : clusters_in (map y atTop) K := by
     apply IsCompact.exists_clusterPt isLaSalle.K_compact
     intro S S_def
-    simp
+    simp only [mem_map, mem_atTop_sets, ge_iff_le, Set.mem_preimage]
     use 0
     intro t t_def
     have y_t_in_A : y t ∈ K := K_invariant_wrt_sols isLaSalle y0 y0_def t t_def
@@ -674,9 +413,8 @@ lemma clusters_in_limS :
   obtain ⟨p, p_def, p_clusterpt⟩ := clusters_in_K
   use p
   apply And.intro
-  · simp [limS]
+  · simp only [limS, Set.mem_iUnion, exists_prop]
     use y0, y0_def
-    rewrite [cluster_at_infinity]
     exact p_clusterpt
   · exact p_clusterpt
 
@@ -684,7 +422,7 @@ lemma clusters_to_limS : ∀ y0 ∈ K,
     cluster_at_infinity isLaSalle y0
         ⊆ limS isLaSalle K := by
   intro y0 y0_def p p_def
-  simp [limS]
+  simp only [limS, Set.mem_iUnion, exists_prop]
   use y0
 
 include isLaSalle in
@@ -698,9 +436,9 @@ lemma integral_curve_continues (y yt₀ : ℝ → U) {t₀ : ℝ}
   let yt₀' := fun (t : ℝ) => y (t₀ + t)
   have hyt₀' : IsIntegralCurveOn yt₀' (Function.const ℝ F) (Set.Ici 0) := by
     intro t t_def
-    simp at t_def
+    rewrite [Set.mem_Ici] at t_def
     by_cases h : 0 = t ∧ 0 = t₀
-    · simp [yt₀']
+    · simp only [yt₀']
       rewrite [←h.left, ←h.right]
       ring_nf
       exact hy 0 (Set.mem_Ici.2 (by linarith))
@@ -710,9 +448,9 @@ lemma integral_curve_continues (y yt₀ : ℝ → U) {t₀ : ℝ}
         · linarith [lt_of_le_of_ne t_def t_nonzero]
         · linarith [lt_of_le_of_ne t₀_nonneg t₀_nonzero]
       have shift : yt₀' t = y (t₀ + t) := rfl
-      simp
+      rewrite [Function.const_apply]
       have t₀t_mem_ici_0 : t₀ + t ∈ Set.Ici 0 := by
-        simp
+        rewrite [Set.mem_Ici]
         linarith
       apply HasDerivAt.hasDerivWithinAt
       apply HasDerivAt.comp_const_add
@@ -727,7 +465,7 @@ lemma integral_curve_continues (y yt₀ : ℝ → U) {t₀ : ℝ}
     obtain ⟨L', L'_def⟩ := isLaSalle.F_lipschitz
     have hv : ∀ t' ∈ Set.Ico 0 t, LipschitzOnWith L' ((Function.const ℝ F) t') ((Function.const ℝ K) t') := by
       intro t' t'_def
-      simp [L'_def]
+      simp only [Function.const_apply, L'_def]
     have hf : ContinuousOn yt₀ (Set.Icc 0 t) := by
       intro t' t'_def
       apply HasDerivWithinAt.continuousWithinAt
@@ -754,9 +492,9 @@ lemma integral_curve_continues (y yt₀ : ℝ → U) {t₀ : ℝ}
     have hgs : ∀ t' ∈ Set.Ico 0 t, yt₀' t' ∈ (Function.const ℝ K) t' := by
       intro t' t'_def
       refine isLaSalle.K_invariant yt₀' ?_ hyt₀' t' (Set.mem_Ico.1 t'_def).left
-      simp [yt₀']
+      simp only [yt₀', add_zero]
       exact isLaSalle.K_invariant y y0_mem_K hy t₀ t₀_nonneg
-    have ha : yt₀ 0 = yt₀' 0 := by simp [yt₀', yt₀_def]
+    have ha : yt₀ 0 = yt₀' 0 := by simp only [yt₀', yt₀_def, add_zero]
     exact ODE_solution_unique_of_mem_Icc_right hv hf hf' hfs hg hg' hgs ha
   have t_mem_icc : t ∈ Set.Icc 0 t := by trivial
   exact yt₀_eq_yt₀'_on t_mem_icc
@@ -844,7 +582,7 @@ lemma invariant_pos_limit_set {y0 : U} (y0_def : y0 ∈ K) :
     exact integral_curve_continues isLaSalle
       y yτ y_0_mem_K τ_nonneg yτ_0_eq_y_τ y_integral_curve_on_Ici yτ_integral_curve_on_Ici
       t t_nonneg
-  simp [y, yτ, sol] at y_continues
+  simp only [y, yτ, sol] at y_continues
   rewrite [Metric.mem_ball, y_continues]
 
   -- Bound the distance between yτt and zt
@@ -890,10 +628,10 @@ lemma stable_limS (V : U → ℝ) :
   let sol_def := Classical.choose_spec isLaSalle.sol_exists
   let V' := fderiv ℝ V
   intro V_differentiable tildeV_nonpos p p_def
-  simp
+  rewrite [Set.mem_setOf_eq, Function.comp_apply]
   apply And.intro (Set.mem_of_mem_of_subset p_def (limS_subset_K isLaSalle))
 
-  simp [limS] at p_def
+  simp only [limS, Set.mem_iUnion, exists_prop] at p_def
   obtain ⟨y0, y0_mem_K, p_mem_cluster_y0⟩ := p_def
   have p_mem_K : p ∈ K := by
     apply Set.mem_of_mem_of_subset p_mem_cluster_y0
@@ -917,15 +655,15 @@ lemma stable_limS (V : U → ℝ) :
     · exact Ioi_mem_nhds t_pos
   have y_deriv : ∀ t ∈ Set.Ici 0, deriv y t = F (y t) := by
     intro t t_nonneg
-    simp at t_nonneg
+    rewrite [Set.mem_Ici] at t_nonneg
     have t_mem_Ioi_nε : nε < t := by linarith
     have t_mem_closure_Ioi_nε : t ∈ closure (Set.Ioi nε) := by
-      simp
-      linarith
+      rewrite [closure_Ioi, Set.mem_Ici]
+      exact le_of_lt t_mem_Ioi_nε
     rewrite [←derivWithin_of_isOpen (isOpen_Ioi (a := nε)) t_mem_Ioi_nε]
     have uniqueDiffWithinAt_t :=
       uniqueDiffWithinAt_convex_of_isRCLikeNormedField (𝕜 := ℝ) (x := t) (convex_Ioi nε) (by simp) t_mem_closure_Ioi_nε
-    simp [(y_integral_curve_on_Ioi t t_mem_Ioi_nε).derivWithin uniqueDiffWithinAt_t]
+    simp only [(y_integral_curve_on_Ioi t t_mem_Ioi_nε).derivWithin uniqueDiffWithinAt_t, Function.const_apply]
 
   let Vy := V ∘ y
 
@@ -941,24 +679,24 @@ lemma stable_limS (V : U → ℝ) :
     intro t t_pos
     have t_nonneg : 0 ≤ t := by linarith
     have Vy_deriv := fderiv_comp_deriv t (V_differentiable_at_y t t_nonneg) (y_differentiable t t_pos)
-    simp [Vy, V', Vy_deriv, y_deriv t t_nonneg]
+    simp only [Vy, V', Vy_deriv, y_deriv t t_nonneg]
 
   -- The tail of Vy is antitone, meaning it clusters
   have Vy_antitoneOn : AntitoneOn Vy (Set.Ici 1) := by
     apply antitoneOn_of_hasDerivWithinAt_nonpos (convex_Ici 1)
     · intro t t_ge_1
-      simp at t_ge_1
+      rewrite [Set.mem_Ici] at t_ge_1
       have t_pos : 0 < t := by linarith
       exact (Vy_differentiable t t_pos).continuousAt.continuousWithinAt
     · intro t t_gt_1
-      simp at t_gt_1
+      rewrite [interior_Ici, Set.mem_Ioi] at t_gt_1
       have t_pos : 0 < t := by linarith
       refine HasDerivWithinAt.mono ?_ interior_subset
       exact (Vy_differentiable t t_pos).hasDerivAt.hasDerivWithinAt
     · intro t t_gt_1
-      simp at t_gt_1
+      rewrite [interior_Ici, Set.mem_Ioi] at t_gt_1
       have t_pos : 0 < t := by linarith
-      simp [Vy_deriv t t_pos]
+      rewrite [Vy_deriv t t_pos]
       exact tildeV_nonpos (y t) (isLaSalle.K_invariant y y_0_mem_K y_integral_curve_on_Ici t (by linarith))
   have V_p_clusterpt_Vy : MapClusterPt (V p) atTop Vy :=
     MapClusterPt.continuousAt_comp (V_differentiable p p_mem_K).continuousAt p_mem_cluster_y0
@@ -968,15 +706,15 @@ lemma stable_limS (V : U → ℝ) :
     have Vy_econverges : Tendsto Vy atTop atBot ∨ ∃ l : ℝ, Tendsto Vy atTop (𝓝 l) :=
       tendsto_atTop_of_antitoneOn_Ici Vy_antitoneOn
     obtain Vy_diverges_to_neg_inf | Vy_converges := Vy_econverges
-    · simp [tendsto_atTop_atBot] at Vy_diverges_to_neg_inf
-      simp [MapClusterPt, clusterPt_iff_frequently] at V_p_clusterpt_Vy
+    · rewrite [tendsto_atTop_atBot] at Vy_diverges_to_neg_inf
+      simp only [MapClusterPt, clusterPt_iff_frequently] at V_p_clusterpt_Vy
       obtain ⟨N, N_def⟩ := Vy_diverges_to_neg_inf ((V p) - 1)
       let B := Metric.ball (V p) 1
       have B_mem_nhds_V_p : B ∈ 𝓝 (V p) := by simp [B, Metric.ball_mem_nhds]
       specialize V_p_clusterpt_Vy B B_mem_nhds_V_p
-      simp [frequently_atTop] at V_p_clusterpt_Vy
+      rewrite [frequently_map, frequently_atTop] at V_p_clusterpt_Vy
       obtain ⟨n, n_large, n_def⟩ := V_p_clusterpt_Vy N
-      simp [B, Metric.mem_ball, dist] at n_def
+      simp only [B, Metric.mem_ball, dist] at n_def
       specialize N_def n n_large
       have h_contra : (1 : ℝ) < 1 := by
         calc 1
@@ -995,14 +733,14 @@ lemma stable_limS (V : U → ℝ) :
   let preim := V ⁻¹' {V p}
   have V_cluster_eq_V_p : cluster_at_infinity isLaSalle y0 ⊆ preim := by
     intro p' p'_def
-    simp [preim]
+    simp only [preim, Set.mem_preimage, Set.mem_singleton_iff]
+    symm
     have V_p'_mapClusterPt : MapClusterPt (V p') atTop Vy := by
       apply MapClusterPt.continuousAt_comp
       have p'_mem_K : p' ∈ K := Set.mem_of_mem_of_subset p'_def
           (clusterpts_subset_of_compact_invariant isLaSalle K y0_mem_K (by rfl) isLaSalle.K_compact (K_invariant_wrt_sols isLaSalle))
       apply (V_differentiable p' p'_mem_K).continuousAt
       exact p'_def
-    symm
     exact tendsto_atTop_unique_of_mapClusterPt Vy_converges_to_V_p V_p'_mapClusterPt
 
   let z := sol p
@@ -1017,15 +755,15 @@ lemma stable_limS (V : U → ℝ) :
   have z_differentiable_at_0 : DifferentiableAt ℝ z 0 := by
     apply DifferentiableWithinAt.differentiableAt
     · exact (z_integral_curve_on_Ioi 0 (Set.mem_Ioi.2 nε_neg)).differentiableWithinAt
-    · simp [mem_nhds_iff]
+    · rewrite [mem_nhds_iff]
       use (Set.Ioi nε)
-      simp [isOpen_Ioi, nε_neg]
+      exact ⟨by rfl, isOpen_Ioi, nε_neg⟩
   have z_deriv : deriv z 0 = F p := by
     rewrite [←derivWithin_of_isOpen (f := z) (x := (0 : ℝ)) (isOpen_Ioi (a := nε)) (by simp [nε_neg])]
     have uniqueDiffWithinAt_0 :=
       uniqueDiffWithinAt_convex_of_isRCLikeNormedField (𝕜 := ℝ) (x := 0) (convex_Ioi nε) (by simp) (by simp [le_of_lt, nε_neg])
-    rewrite [(z_integral_curve_on_Ioi 0 (by simp [nε_neg])).derivWithin uniqueDiffWithinAt_0]
-    simp [z_0_eq_p]
+    rewrite [(z_integral_curve_on_Ioi 0 (by simp [nε_neg])).derivWithin uniqueDiffWithinAt_0, Function.const_apply, z_0_eq_p]
+    rfl
 
   let Vz := V ∘ z
 
@@ -1036,19 +774,20 @@ lemma stable_limS (V : U → ℝ) :
   have Vz_deriv : deriv Vz 0 = (V' p) (F p) := by
     have Vz_deriv := fderiv_comp (0 : ℝ) V_differentiable_at_z_0 z_differentiable_at_0
     rewrite [←fderiv_apply_one_eq_deriv]
-    simp [Vz, V', Vz_deriv, z_0_eq_p, z_deriv]
+    simp only [Vz_deriv, z_0_eq_p, ContinuousLinearMap.coe_comp', Function.comp_apply,
+      fderiv_eq_smul_deriv, z_deriv, one_smul, Vz, V']
 
   -- Vz is constant, therefore the derivative of Vz (at 0) is 0
   have Vz_const : ∀ t ∈ Set.Ici (0 : ℝ), Vz t = V p := by
     intro t t_nonneg
     have z_t_mem_cluster := invariant_pos_limit_set isLaSalle y0_mem_K p p_mem_cluster_y0 t t_nonneg
     have z_t_mem_preim : z t ∈ preim := by
-      simp [z]
+      simp only [z]
       exact Set.mem_of_mem_of_subset z_t_mem_cluster V_cluster_eq_V_p
     exact z_t_mem_preim
   have Vz_deriv_eq_0 : deriv Vz 0 = 0 := by
     have Vz_hasDerivAt := hasDerivAt_deriv_iff.2 Vz_differentiable_at_0
-    simp [hasDerivAt_iff_isLittleO, Asymptotics.isLittleO_iff, eventually_nhds_iff] at Vz_hasDerivAt
+    simp only [hasDerivAt_iff_isLittleO, Asymptotics.isLittleO_iff, eventually_nhds_iff] at Vz_hasDerivAt
     by_contra deriv_nonzero
     have c_pos : |deriv Vz 0| / 2 > 0 := by
       have abs_deriv_pos := abs_pos.2 deriv_nonzero
@@ -1057,20 +796,19 @@ lemma stable_limS (V : U → ℝ) :
     obtain ⟨S, S_def, S_open, zero_mem_S⟩ := Vz_hasDerivAt
     obtain ⟨ε, ε_pos, ε_def⟩ := Metric.isOpen_iff.1 S_open 0 zero_mem_S
     let δ := ε / 2
-    have δ_pos : 0 < δ := by simp [δ, ε_pos]
-    have δ_mem_Ici_0 : δ ∈ Set.Ici 0 := by simp [le_of_lt δ_pos]
+    have δ_pos : 0 < δ := by simp only [ε_pos, div_pos_iff_of_pos_left, Nat.ofNat_pos, δ]
+    have δ_mem_Ici_0 : δ ∈ Set.Ici 0 := by simp only [Set.mem_Ici, le_of_lt δ_pos]
     have δ_mem_S : δ ∈ S := by
       refine Set.mem_of_mem_of_subset ?_ ε_def
-      simp [abs_of_pos δ_pos]
-      simp [δ]
-      exact ε_pos
+      rewrite [Metric.mem_ball, dist_zero_right, Real.norm_of_nonneg (le_of_lt δ_pos)]
+      simp only [δ]
+      linarith
     specialize S_def δ δ_mem_S
-    simp [Vz_const δ δ_mem_Ici_0, Vz_const 0 Set.self_mem_Ici] at S_def
-    rewrite [mul_comm] at S_def
+    rewrite [Vz_const δ δ_mem_Ici_0, Vz_const 0 Set.self_mem_Ici, sub_self, zero_sub, norm_neg, sub_zero, norm_smul, Real.norm_eq_abs, Real.norm_eq_abs, mul_comm] at S_def
     have h_contra := le_of_mul_le_mul_right S_def (abs_pos_of_pos δ_pos)
     linarith
   rewrite [←Vz_deriv_eq_0, Vz_deriv]
-  simp [V']
+  simp only [V']
 
 theorem generalized_lasalle_invariance
     (V : U → ℝ) (V_diff : ∀ p : U, p ∈ K → DifferentiableAt ℝ V p)
